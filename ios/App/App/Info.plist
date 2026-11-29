@@ -285,8 +285,10 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Munch uses the camera to photograph meals, receipts, and pantry items and to scan food barcodes.</string>
+	<string>Munch uses the camera to photograph meals, receipts, and pantry items, record short pantry walkthrough videos, and scan food barcodes.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Munch optionally records audio narration during pantry walkthrough videos so you can speak item amounts while panning across shelves.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Munch lets you choose meal, receipt, and pantry photos from your photo library so you can log and reconcile them.</string>
+	<string>Munch lets you choose meal, receipt, and pantry photos or videos from your photo library so you can log and reconcile them.</string>
 </dict>
 </plist>

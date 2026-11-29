@@ -887,3 +887,65 @@ describe("detectDrawdownAnomalies (seat B4 engagement)", () => {
         ).toEqual([]);
     });
 });
+
+describe("previewPantryDrawdown (Use from Pantry dry-run)", () => {
+    test("proposes weighed deductions, keeps presence_only staples without numeric prompts, and separates unmatched items", async () => {
+        const { previewPantryDrawdown } = await import("./drawdown.js");
+        const beef = item({
+            id: "11111111-1111-4111-8111-111111111111",
+            name: "Ground beef",
+            quantity: 2.5,
+            unit: "lb",
+            quantity_mode: "exact",
+            location: "fridge",
+        });
+        const flour = item({
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "All-purpose flour",
+            normalized_name: "all purpose flour",
+            quantity: null,
+            unit: null,
+            quantity_mode: "presence_only",
+            location: "pantry",
+        });
+
+        const result = await previewPantryDrawdown(
+            {
+                userId: "user-1",
+                scope: { type: "personal" },
+                requirements: [
+                    { name: "Ground beef", quantity: 1, unit: "lb" },
+                    { name: "All-purpose flour", quantity: null, unit: null },
+                    { name: "Fresh basil", quantity: 1, unit: "bunch" },
+                ],
+            },
+            {
+                getPantryFn: async () => ({
+                    enabled: true,
+                    inventorySpaceId: "space-1",
+                    items: [beef, flour],
+                }),
+                aiConfig: null,
+            },
+        );
+
+        expect(result.enabled).toBe(true);
+        expect(result.matched).toHaveLength(2);
+        const beefMatch = result.matched.find(
+            (m) => m.inventory_item_id === beef.id,
+        )!;
+        expect(beefMatch.default_action).toBe("consume");
+        expect(beefMatch.suggested_use_quantity).toBe(1);
+        expect(beefMatch.remainder_quantity).toBe(1.5);
+
+        const flourMatch = result.matched.find(
+            (m) => m.inventory_item_id === flour.id,
+        )!;
+        expect(flourMatch.default_action).toBe("keep");
+        expect(flourMatch.suggested_use_quantity).toBeNull();
+        expect(flourMatch.quantity_mode).toBe("presence_only");
+
+        expect(result.unmatched).toHaveLength(1);
+        expect(result.unmatched[0]!.detected_name).toBe("Fresh basil");
+    });
+});

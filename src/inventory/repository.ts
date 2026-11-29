@@ -9,6 +9,10 @@ import {
     type InventoryQuantityMode,
     type InventoryStockState,
 } from "./matching.js";
+import {
+    serializePlanningProfileRow,
+    type PantryPlanningProfile,
+} from "./planning-profile.js";
 
 export type InventoryScope =
     { type: "personal" } | { type: "household"; householdId: string };
@@ -37,6 +41,7 @@ export interface PantryItem {
     note: string | null;
     version: number;
     updated_at: string;
+    planning_profile?: PantryPlanningProfile | null;
 }
 
 export type PantryOperation =
@@ -425,6 +430,7 @@ export async function getPantry(input: {
     candidateNames?: string[];
     location?: InventoryLocation;
     includeDepleted?: boolean;
+    includeProfiles?: boolean;
     limit?: number;
 }) {
     const enabled = await pantryModuleEnabled(input.userId);
@@ -481,10 +487,27 @@ export async function getPantry(input: {
                       order by case stock_state when 'low' then 0 else 1 end, updated_at desc
                       limit ${max}
                   `;
+        const items = rows.map(serializeItem);
+        if (input.includeProfiles && items.length > 0) {
+            const idsLiteral = `{${items.map((item) => item.id).join(",")}}`;
+            const profileRows = await tx<Array<Record<string, unknown>>>`
+                select * from munch.inventory_item_profiles
+                where inventory_item_id = any(${idsLiteral}::uuid[])
+            `;
+            const byId = new Map(
+                profileRows.map((row) => {
+                    const profile = serializePlanningProfileRow(row);
+                    return [profile.inventory_item_id, profile] as const;
+                }),
+            );
+            for (const item of items) {
+                item.planning_profile = byId.get(item.id) ?? null;
+            }
+        }
         return {
             enabled: true,
             inventorySpaceId: spaceId,
-            items: rows.map(serializeItem),
+            items,
         };
     });
 }

@@ -5,11 +5,17 @@ import {
     resolveRequestMunchCapabilities,
     type MunchCapabilities,
 } from "../billing/capabilities.js";
+import { previewPantryDrawdown } from "./drawdown.js";
+import { groundPantryPreviewLines } from "./grounding.js";
 import { generatePantryMealIdeas } from "./meal-ideas.js";
 import { getPantryPlanningContext } from "./meal-planning.js";
 import {
+    classifyPantryFood,
     enrichPantryItemsBestEffort,
+    PANTRY_PLANNING_PROFILE_VERSION,
     pantryPlanningEnabled,
+    persistResolvedPantryProfilesBestEffort,
+    type PantryPlanningProfile,
 } from "./planning-profile.js";
 import { featureModuleEnabled } from "../feature-modules.js";
 import { getFeatureModules } from "../feature-modules-repository.js";
@@ -22,7 +28,14 @@ import {
     type PantryOperation,
     type PurchaseLineInput,
 } from "./repository.js";
-import { previewInventoryImage } from "./vision.js";
+import {
+    MAX_PANTRY_FRAMES_TOTAL_BYTES,
+    MAX_PANTRY_VIDEO_BYTES,
+    MAX_PANTRY_VIDEO_FRAMES,
+    previewInventoryFrames,
+    previewInventoryImage,
+    previewInventoryVideo,
+} from "./vision.js";
 import { decisionsConfig } from "../decisions/config.js";
 import {
     attachPantryIdentityReviews,
@@ -336,9 +349,107 @@ export function createInventoryRouter(): Hono {
                       location: locationValue(c.req.query("location")),
                       includeDepleted:
                           c.req.query("include_depleted") === "true",
+                      includeProfiles:
+                          c.req.query("include_profiles") === "true",
                   });
         return privateJson(c, pantry);
     });
+
+    function parseResolvedProfileDraft(
+        raw: unknown,
+        inventoryItemId: string,
+        itemName: string,
+    ): Omit<PantryPlanningProfile, "updated_at" | "enriched_at"> | null {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+        const body = raw as Record<string, unknown>;
+        const sourceType = body.source_type;
+        if (
+            sourceType !== "provider" &&
+            sourceType !== "model_estimate" &&
+            sourceType !== "user_supplied" &&
+            sourceType !== "heuristic" &&
+            sourceType !== "unresolved"
+        ) {
+            return null;
+        }
+        const nutrientsRaw =
+            body.nutrients && typeof body.nutrients === "object"
+                ? (body.nutrients as Record<string, unknown>)
+                : {};
+        const nonNeg = (value: unknown): number | null => {
+            if (value == null || value === "") return null;
+            const parsed = Number(value);
+            return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+        };
+        const pos = (value: unknown): number | null => {
+            if (value == null || value === "") return null;
+            const parsed = Number(value);
+            return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+        };
+        const nutrients = {
+            calories: nonNeg(nutrientsRaw.calories),
+            protein_g: nonNeg(nutrientsRaw.protein_g),
+            carbs_g: nonNeg(nutrientsRaw.carbs_g),
+            fat_g: nonNeg(nutrientsRaw.fat_g),
+            fiber_g: nonNeg(nutrientsRaw.fiber_g),
+            sugar_g: nonNeg(nutrientsRaw.sugar_g),
+            sodium_mg: nonNeg(nutrientsRaw.sodium_mg),
+        };
+        const hasCore =
+            nutrients.calories !== null ||
+            nutrients.protein_g !== null ||
+            nutrients.carbs_g !== null ||
+            nutrients.fat_g !== null;
+        if (!hasCore) return null;
+        const classification = classifyPantryFood(itemName);
+        const category =
+            typeof body.category === "string" && body.category.trim()
+                ? body.category.trim().slice(0, 80)
+                : classification.category;
+        const culinaryRoles = Array.isArray(body.culinary_roles)
+            ? body.culinary_roles
+                  .filter((value): value is string => typeof value === "string")
+                  .map((value) => value.trim())
+                  .filter(Boolean)
+                  .slice(0, 20)
+            : classification.culinaryRoles;
+        const confidence = nonNeg(body.match_confidence);
+        return {
+            inventory_item_id: inventoryItemId,
+            profile_status: "resolved",
+            source_type: sourceType,
+            source_provider:
+                typeof body.source_provider === "string"
+                    ? body.source_provider.slice(0, 80)
+                    : null,
+            source_food_id:
+                typeof body.source_food_id === "string"
+                    ? body.source_food_id.slice(0, 160)
+                    : null,
+            match_confidence:
+                confidence != null && confidence <= 1 ? confidence : null,
+            category,
+            culinary_roles: culinaryRoles,
+            basis_quantity: pos(body.basis_quantity),
+            basis_unit:
+                typeof body.basis_unit === "string"
+                    ? body.basis_unit.slice(0, 80)
+                    : null,
+            basis_grams: pos(body.basis_grams),
+            serving_label:
+                typeof body.serving_label === "string"
+                    ? body.serving_label.slice(0, 120)
+                    : null,
+            serving_quantity: pos(body.serving_quantity),
+            serving_unit:
+                typeof body.serving_unit === "string"
+                    ? body.serving_unit.slice(0, 80)
+                    : null,
+            serving_grams: pos(body.serving_grams),
+            nutrients,
+            profile_version: PANTRY_PLANNING_PROFILE_VERSION,
+        };
+    }
 
     app.post("/api/app/pantry/reconcile", requireSameOrigin, async (c) => {
         const context = await pantryContext(c);
@@ -355,6 +466,7 @@ export function createInventoryRouter(): Hono {
         }
         if (typeof body.idempotency_key !== "string")
             throw new Error("Pantry idempotency key is required");
+        const rawOps = Array.isArray(body.operations) ? body.operations : [];
         const result = await reconcilePantry({
             userId: context.userId,
             scope: scopeFromValue(body.scope, context.capabilities, true),
@@ -366,13 +478,50 @@ export function createInventoryRouter(): Hono {
             idempotencyKey: body.idempotency_key,
             operations: pantryOperations(body.operations),
         });
-        if (pantryPlanningEnabled()) {
+        const preResolved: Array<
+            Omit<PantryPlanningProfile, "updated_at" | "enriched_at">
+        > = [];
+        const preResolvedIds = new Set<string>();
+        result.operations.forEach((operation, index) => {
+            const rawOp = rawOps[index];
+            if (
+                operation.action !== "acquire" ||
+                !rawOp ||
+                typeof rawOp !== "object"
+            ) {
+                return;
+            }
+            const parsed = parseResolvedProfileDraft(
+                (rawOp as Record<string, unknown>).resolved_profile,
+                operation.item.id,
+                operation.item.name,
+            );
+            if (parsed) {
+                preResolved.push(parsed);
+                preResolvedIds.add(operation.item.id);
+            }
+        });
+        if (preResolved.length > 0) {
+            await persistResolvedPantryProfilesBestEffort({
+                userId: context.userId,
+                profiles: preResolved,
+            });
+        }
+        const remainingIds = result.operations
+            .filter(
+                (operation) =>
+                    operation.action === "acquire" &&
+                    !preResolvedIds.has(operation.item.id),
+            )
+            .map((operation) => operation.item.id);
+        if (
+            remainingIds.length > 0 &&
+            (pantryPlanningEnabled() || sourceType === "pantry_scan")
+        ) {
             await enrichPantryItemsBestEffort({
                 userId: context.userId,
-                inventoryItemIds: result.operations.map(
-                    (operation) => operation.item.id,
-                ),
-                limit: 16,
+                inventoryItemIds: remainingIds,
+                limit: Math.min(100, remainingIds.length),
             });
         }
         return privateJson(c, result);
@@ -403,7 +552,7 @@ export function createInventoryRouter(): Hono {
                 inventoryItemIds: result.lines
                     .map((line) => line.inventory_item_id)
                     .filter((id): id is string => Boolean(id)),
-                limit: 24,
+                limit: 100,
             });
         }
         return privateJson(c, result);
@@ -473,46 +622,42 @@ export function createInventoryRouter(): Hono {
         });
     });
 
-    async function imagePreview(c: Context, mode: "receipt" | "pantry_photo") {
-        const context = await pantryContext(c);
-        // AI features are free for every account (Amendment D):
-        // no entitlement check and no meter at this call site.
-        if (!(await pantryModuleOn(context.userId)))
-            return privateJson(c, { error: "pantry_not_enabled" }, 409);
-        const form = await c.req.parseBody();
-        const uploaded = form.file;
-        if (
-            !uploaded ||
-            typeof uploaded !== "object" ||
-            typeof (uploaded as File).arrayBuffer !== "function"
-        ) {
-            throw new Error("Image file is required");
-        }
-        const file = uploaded as File;
-        if (file.size > 8 * 1024 * 1024)
-            throw new Error("Image exceeds the 8 MB Pantry limit");
-        const preview = await previewInventoryImage({
-            mode,
-            mimeType: file.type,
-            bytes: new Uint8Array(await file.arrayBuffer()),
-        });
+    function isUploadedFile(value: unknown): value is File {
+        return Boolean(
+            value &&
+            typeof value === "object" &&
+            typeof (value as File).arrayBuffer === "function",
+        );
+    }
+
+    function extractUploadedFrames(form: Record<string, unknown>): File[] {
+        const raw = form["frames"] ?? form["frames[]"];
+        if (!raw) return [];
+        const list = Array.isArray(raw) ? raw : [raw];
+        return list.filter(isUploadedFile);
+    }
+
+    async function attachScanReviews(
+        context: { userId: string; capabilities: MunchCapabilities },
+        rawScope: unknown,
+        lines: Array<{
+            name: string;
+            quantity: number | null;
+            unit: string | null;
+            is_food: boolean;
+        }>,
+    ): Promise<Record<number, PantryIdentityResolution> | null> {
         // Seat B3 (pantry identity review): grey-band pairs between a
         // preview line and live stock are reviewed before the user
         // confirms, so the confirm step can fold a line into the item
-        // it actually is. Best-effort and fail-open: any failure (seat
-        // off, chain down, pantry unavailable) returns the preview
-        // exactly as before, with no reviews attached.
-        let pantryIdentityReviews: Record<
-            number,
-            PantryIdentityResolution
-        > | null = null;
+        // it actually is. Best-effort and fail-open.
         try {
             const config = decisionsConfig();
-            if (config?.pantryMatchEnabled && preview.lines.length > 0) {
+            if (config?.pantryMatchEnabled && lines.length > 0) {
                 let scope: InventoryScope = { type: "personal" };
                 try {
                     scope = scopeFromValue(
-                        form.scope,
+                        rawScope,
                         context.capabilities,
                         false,
                     );
@@ -526,12 +671,12 @@ export function createInventoryRouter(): Hono {
                 });
                 if (pantry.enabled) {
                     const reviews = await attachPantryIdentityReviews(
-                        preview.lines,
+                        lines,
                         pantry.items,
                         { config },
                     );
                     if (Object.keys(reviews).length > 0) {
-                        pantryIdentityReviews = reviews;
+                        return reviews;
                     }
                 }
             }
@@ -540,10 +685,90 @@ export function createInventoryRouter(): Hono {
                 `[decisions] seat=pantry_match status=unchecked surface=scan_preview reason=${error instanceof Error ? error.message.slice(0, 200) : String(error)}`,
             );
         }
+        return null;
+    }
+
+    async function groundPreviewLinesBestEffort(
+        lines: Awaited<ReturnType<typeof previewInventoryImage>>["lines"],
+        mode: "receipt" | "pantry_photo" | "pantry_video",
+    ) {
+        if (lines.length === 0) return lines;
+        try {
+            return await groundPantryPreviewLines(lines, { mode });
+        } catch (error) {
+            console.info(
+                `[pantry_grounding] status=skipped mode=${mode} reason=${error instanceof Error ? error.message.slice(0, 200) : "unknown"}`,
+            );
+            return lines;
+        }
+    }
+
+    async function imagePreview(c: Context, mode: "receipt" | "pantry_photo") {
+        const context = await pantryContext(c);
+        // AI features are free for every account (Amendment D):
+        // no entitlement check and no meter at this call site.
+        if (!(await pantryModuleOn(context.userId)))
+            return privateJson(c, { error: "pantry_not_enabled" }, 409);
+        const form = await c.req.parseBody({ all: true });
+        const uploaded = Array.isArray(form.file) ? form.file[0] : form.file;
+        const frames =
+            mode === "pantry_photo" ? extractUploadedFrames(form) : [];
+        let preview: Awaited<ReturnType<typeof previewInventoryImage>>;
+        let fileName = "pantry-scan";
+        if (frames.length > 0) {
+            if (frames.length > MAX_PANTRY_VIDEO_FRAMES) {
+                throw new Error(
+                    `At most ${MAX_PANTRY_VIDEO_FRAMES} frames can be scanned at once`,
+                );
+            }
+            let totalSize = 0;
+            const prepared: Array<{ mimeType: string; bytes: Uint8Array }> = [];
+            for (const frame of frames) {
+                totalSize += frame.size;
+                if (totalSize > MAX_PANTRY_FRAMES_TOTAL_BYTES) {
+                    throw new Error(
+                        "Combined Pantry frames exceed the 8 MB limit",
+                    );
+                }
+                prepared.push({
+                    mimeType: frame.type,
+                    bytes: new Uint8Array(await frame.arrayBuffer()),
+                });
+            }
+            fileName = frames[0]!.name.slice(0, 200);
+            preview = await previewInventoryFrames({
+                mode: "pantry_video",
+                frames: prepared,
+            });
+        } else {
+            if (!isUploadedFile(uploaded)) {
+                throw new Error("Image file is required");
+            }
+            if (uploaded.size > 8 * 1024 * 1024)
+                throw new Error("Image exceeds the 8 MB Pantry limit");
+            fileName = uploaded.name.slice(0, 200);
+            preview = await previewInventoryImage({
+                mode,
+                mimeType: uploaded.type,
+                bytes: new Uint8Array(await uploaded.arrayBuffer()),
+            });
+        }
+        const groundedLines = await groundPreviewLinesBestEffort(
+            preview.lines,
+            frames.length > 0 ? "pantry_video" : mode,
+        );
+        const pantryIdentityReviews = await attachScanReviews(
+            context,
+            form.scope,
+            groundedLines,
+        );
         return privateJson(c, {
-            file_name: file.name.slice(0, 200),
+            file_name: fileName,
             transient_media: true,
-            preview,
+            preview: {
+                ...preview,
+                lines: groundedLines,
+            },
             ...(pantryIdentityReviews
                 ? { pantry_identity_reviews: pantryIdentityReviews }
                 : {}),
@@ -556,6 +781,164 @@ export function createInventoryRouter(): Hono {
     app.post("/api/app/pantry/scan-preview", requireSameOrigin, (c) =>
         imagePreview(c, "pantry_photo"),
     );
+
+    app.post("/api/app/pantry/video-preview", requireSameOrigin, async (c) => {
+        const context = await pantryContext(c);
+        if (!(await pantryModuleOn(context.userId)))
+            return privateJson(c, { error: "pantry_not_enabled" }, 409);
+        const form = await c.req.parseBody({ all: true });
+        const uploaded = Array.isArray(form.file) ? form.file[0] : form.file;
+        const frames = extractUploadedFrames(form);
+        let preview: Awaited<ReturnType<typeof previewInventoryVideo>>;
+        let fileName = "pantry-video";
+
+        if (frames.length > 0) {
+            if (frames.length > MAX_PANTRY_VIDEO_FRAMES) {
+                throw new Error(
+                    `At most ${MAX_PANTRY_VIDEO_FRAMES} video frames can be scanned at once`,
+                );
+            }
+            let totalSize = 0;
+            const prepared: Array<{ mimeType: string; bytes: Uint8Array }> = [];
+            for (const frame of frames) {
+                totalSize += frame.size;
+                if (totalSize > MAX_PANTRY_FRAMES_TOTAL_BYTES) {
+                    throw new Error(
+                        "Combined Pantry frames exceed the 8 MB limit",
+                    );
+                }
+                prepared.push({
+                    mimeType: frame.type,
+                    bytes: new Uint8Array(await frame.arrayBuffer()),
+                });
+            }
+            fileName = frames[0]!.name.slice(0, 200);
+            preview = await previewInventoryFrames({
+                mode: "pantry_video",
+                frames: prepared,
+            });
+        } else {
+            if (!isUploadedFile(uploaded)) {
+                throw new Error("Video file or extracted frames are required");
+            }
+            if (uploaded.size > MAX_PANTRY_VIDEO_BYTES) {
+                throw new Error("Pantry video exceeds the 20 MB limit");
+            }
+            fileName = uploaded.name.slice(0, 200);
+            preview = await previewInventoryVideo({
+                mode: "pantry_video",
+                mimeType: uploaded.type,
+                bytes: new Uint8Array(await uploaded.arrayBuffer()),
+            });
+        }
+
+        const groundedLines = await groundPreviewLinesBestEffort(
+            preview.lines,
+            "pantry_video",
+        );
+        const pantryIdentityReviews = await attachScanReviews(
+            context,
+            form.scope,
+            groundedLines,
+        );
+        return privateJson(c, {
+            file_name: fileName,
+            transient_media: true,
+            preview: {
+                ...preview,
+                lines: groundedLines,
+            },
+            ...(pantryIdentityReviews
+                ? { pantry_identity_reviews: pantryIdentityReviews }
+                : {}),
+        });
+    });
+
+    app.post("/api/app/pantry/use-preview", requireSameOrigin, async (c) => {
+        const context = await pantryContext(c);
+        if (!(await pantryModuleOn(context.userId)))
+            return privateJson(c, { error: "pantry_not_enabled" }, 409);
+        const form = await c.req.parseBody({ all: true });
+        const scope = scopeFromValue(form.scope, context.capabilities, false);
+        const uploaded = Array.isArray(form.file) ? form.file[0] : form.file;
+        const frames = extractUploadedFrames(form);
+        let preview: Awaited<ReturnType<typeof previewInventoryImage>>;
+        let fileName = "pantry-use";
+
+        if (frames.length > 0) {
+            if (frames.length > MAX_PANTRY_VIDEO_FRAMES) {
+                throw new Error(
+                    `At most ${MAX_PANTRY_VIDEO_FRAMES} frames can be scanned at once`,
+                );
+            }
+            let totalSize = 0;
+            const prepared: Array<{ mimeType: string; bytes: Uint8Array }> = [];
+            for (const frame of frames) {
+                totalSize += frame.size;
+                if (totalSize > MAX_PANTRY_FRAMES_TOTAL_BYTES) {
+                    throw new Error(
+                        "Combined Pantry frames exceed the 8 MB limit",
+                    );
+                }
+                prepared.push({
+                    mimeType: frame.type,
+                    bytes: new Uint8Array(await frame.arrayBuffer()),
+                });
+            }
+            fileName = frames[0]!.name.slice(0, 200);
+            preview = await previewInventoryFrames({
+                mode: "pantry_use",
+                frames: prepared,
+            });
+        } else {
+            if (!isUploadedFile(uploaded)) {
+                throw new Error(
+                    "Photo or video of ingredients to use is required",
+                );
+            }
+            fileName = uploaded.name.slice(0, 200);
+            if (/^video\//i.test(uploaded.type)) {
+                if (uploaded.size > MAX_PANTRY_VIDEO_BYTES) {
+                    throw new Error("Pantry video exceeds the 20 MB limit");
+                }
+                preview = await previewInventoryVideo({
+                    mode: "pantry_use",
+                    mimeType: uploaded.type,
+                    bytes: new Uint8Array(await uploaded.arrayBuffer()),
+                });
+            } else {
+                if (uploaded.size > 8 * 1024 * 1024) {
+                    throw new Error("Image exceeds the 8 MB Pantry limit");
+                }
+                preview = await previewInventoryImage({
+                    mode: "pantry_use",
+                    mimeType: uploaded.type,
+                    bytes: new Uint8Array(await uploaded.arrayBuffer()),
+                });
+            }
+        }
+
+        const requirements = preview.lines
+            .filter((line) => line.is_food)
+            .map((line) => ({
+                name: line.name,
+                quantity: line.quantity,
+                unit: line.unit,
+            }));
+        const drawdown = await previewPantryDrawdown({
+            userId: context.userId,
+            scope,
+            requirements,
+        });
+        return privateJson(c, {
+            file_name: fileName,
+            transient_media: true,
+            detected_count: requirements.length,
+            matched: drawdown.matched,
+            unmatched: drawdown.unmatched,
+            notes: preview.notes,
+        });
+    });
 
     return app;
 }

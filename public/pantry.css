@@ -587,7 +587,47 @@ button:disabled {
     display: none !important;
 }
 
-/* ---------- Review (scan / receipt) ---------- */
+/* ---------- Scan mode tabs & editable review ---------- */
+.scan-segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 3px;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--paper);
+}
+.scan-segmented-sub {
+    background: transparent;
+}
+.scan-tab {
+    min-height: 40px;
+    padding: 6px 10px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-mute);
+    font-size: 14px;
+    font-weight: 700;
+}
+.scan-tab:hover {
+    background: var(--paper-card);
+    color: var(--ink);
+}
+.scan-tab.on {
+    background: var(--green);
+    color: #fff;
+}
+.editor-nutrition {
+    margin: 6px 0 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    background: var(--paper);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ink-soft);
+}
 .review-head,
 .inventory-head,
 .meal-idea-head {
@@ -595,6 +635,12 @@ button:disabled {
     justify-content: space-between;
     align-items: flex-start;
     gap: 12px;
+    flex-wrap: wrap;
+}
+.review-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 .review-lines {
     display: flex;
@@ -603,27 +649,36 @@ button:disabled {
 }
 .review-row {
     display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
     gap: 8px;
-    min-height: 52px;
-    padding: 5px 0;
+    padding: 12px 0;
     border-top: 1px solid var(--hairline);
-    cursor: pointer;
 }
 .review-row:first-child {
     border-top: 0;
+}
+.review-row-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 .review-row input[type="checkbox"] {
     width: 22px;
     height: 22px;
     min-height: 22px;
     flex: 0 0 auto;
-    margin: 11px;
+    margin: 6px 4px;
     padding: 0;
     accent-color: var(--green);
     cursor: pointer;
+}
+.review-row .review-name-input {
+    flex: 1 1 160px;
+    min-height: 40px;
+    padding: 6px 10px;
+    font-size: 15px;
+    font-weight: 600;
 }
 .review-row .review-name {
     flex: 1 1 120px;
@@ -631,6 +686,143 @@ button:disabled {
     font-size: 15px;
     font-weight: 600;
     overflow-wrap: anywhere;
+}
+.review-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-left: 34px;
+}
+.review-controls input[type="number"] {
+    width: 82px;
+    min-height: 38px;
+    padding: 5px 8px;
+    font-size: 14px;
+}
+.review-controls .review-unit-input {
+    width: 84px;
+    min-height: 38px;
+    padding: 5px 8px;
+    font-size: 14px;
+}
+.review-controls select {
+    width: auto;
+    min-height: 38px;
+    padding: 5px 8px;
+    font-size: 13px;
+}
+.review-meta-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-left: 34px;
+    font-size: 13px;
+    color: var(--ink-mute);
+}
+.source-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline);
+    background: var(--paper);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--green);
+}
+.source-badge.estimated {
+    color: var(--warn-line);
+}
+.use-pill {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--rule);
+}
+.use-pill:hover {
+    background: var(--paper-card);
+    color: var(--ink);
+}
+.use-pill.active {
+    background: var(--green);
+    color: #fff;
+    border-color: var(--green);
+}
+.use-pill.warn.active {
+    background: var(--danger);
+    color: #fff;
+    border-color: var(--danger);
+}
+.swap-match-panel {
+    margin-left: 34px;
+    padding: 8px 10px;
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.swap-match-row {
+    display: flex;
+    gap: 6px;
+}
+.swap-match-row input {
+    min-height: 38px;
+    padding: 6px 10px;
+    font-size: 14px;
+}
+.swap-match-results {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.swap-match-option {
+    justify-content: flex-start;
+    text-align: left;
+    min-height: 38px;
+    padding: 6px 10px;
+    font-size: 13px;
+    font-weight: 600;
+    background: var(--paper-card);
+    color: var(--ink);
+    border: 1px solid var(--hairline);
+}
+.swap-match-option:hover {
+    background: var(--paper);
+    color: var(--ink);
+}
+.use-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+.use-remainder {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-soft);
+}
+.use-unmatched-block {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--hairline);
+    font-size: 13px;
+    color: var(--ink-mute);
+}
+.inventory-macros {
+    display: block;
+    font-size: 12px;
+    color: var(--ink-mute);
+    margin-top: 2px;
 }
 .review-row .review-qty {
     font-size: 14px;

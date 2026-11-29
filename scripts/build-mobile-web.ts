@@ -115,6 +115,9 @@ if (!runtime.includes("CapacitorBarcodeScanner")) {
 if (!runtime.includes("takePhoto")) {
     throw new Error("Installed-client runtime lost native camera integration");
 }
+if (!runtime.includes("recordVideo")) {
+    throw new Error("Installed-client runtime lost native video integration");
+}
 
 // ADS DEMO (test distributions only): MUNCH_ADS_DEMO_TEST_BUILD=1 bakes a
 // marker into the packaged runtime so the app can ask the native ads

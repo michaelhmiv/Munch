@@ -6,6 +6,8 @@ import {
     CapacitorBarcodeScannerTypeHintALLOption,
 } from "@capacitor/barcode-scanner";
 import { Camera } from "@capacitor/camera";
+// MediaTypeSelection.Video = 1 in @capacitor/camera (CJS dist omits the TS enum export).
+const MEDIA_TYPE_VIDEO = 1;
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import {
     getMunchPlatformKind,
@@ -813,6 +815,25 @@ export async function chooseInstalledPhotos() {
     return result.results ?? [];
 }
 
+/** Native camera video capture for Pantry walkthrough / prep clips. */
+export async function recordInstalledVideo() {
+    return Camera.recordVideo({
+        saveToGallery: false,
+        includeMetadata: true,
+        isPersistent: false,
+    });
+}
+
+/** Native gallery video picker for Pantry walkthrough / prep clips. */
+export async function chooseInstalledVideo() {
+    const result = await Camera.chooseFromGallery({
+        mediaType: MEDIA_TYPE_VIDEO,
+        allowMultipleSelection: false,
+        includeMetadata: true,
+    });
+    return result.results?.[0] ?? null;
+}
+
 export async function scanInstalledBarcode() {
     return CapacitorBarcodeScanner.scanBarcode({
         hint: CapacitorBarcodeScannerTypeHintALLOption.ALL,
@@ -909,7 +930,7 @@ App.addListener("appRestoredResult", (event) => {
     if (
         event?.success !== true ||
         event.pluginId !== "Camera" ||
-        !["takePhoto", "chooseFromGallery", "getPhoto"].includes(
+        !["takePhoto", "recordVideo", "chooseFromGallery", "getPhoto"].includes(
             event.methodName,
         )
     ) {

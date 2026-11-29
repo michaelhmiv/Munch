@@ -248,6 +248,10 @@
                     <div>
                         <p class="eyebrow">Item details</p>
                         <h2 id="item-editor-name">Item</h2>
+                        <div
+                            id="item-editor-nutrition"
+                            class="editor-nutrition hidden"
+                        ></div>
                         <p class="note">
                             Quantity, unit, location and status can be corrected
                             here. The name comes from the food&rsquo;s source
@@ -319,13 +323,30 @@
                 <section id="review" class="card hidden">
                     <div class="review-head">
                         <div>
-                            <p class="eyebrow">Review</p>
+                            <p class="eyebrow" id="review-eyebrow">Review</p>
                             <h2 id="review-title">Detected items</h2>
                         </div>
-                        <button id="apply-review" type="button">
-                            Apply confirmed items
-                        </button>
+                        <div class="review-head-actions">
+                            <button
+                                id="scan-add-more"
+                                type="button"
+                                class="secondary hidden"
+                            >
+                                Add another clip
+                            </button>
+                            <button
+                                id="cancel-review"
+                                type="button"
+                                class="secondary"
+                            >
+                                Cancel
+                            </button>
+                            <button id="apply-review" type="button">
+                                Apply confirmed items
+                            </button>
+                        </div>
                     </div>
+                    <p id="review-notes" class="note hidden"></p>
                     <div id="review-lines" class="review-lines"></div>
                 </section>
 
@@ -404,51 +425,148 @@
                         </button>
                     </div>
                     <div class="capture-block">
-                        <p class="muted">
-                            Upload a pantry, fridge, or freezer photo. Munch
-                            processes the image transiently and stores only the
-                            items you confirm.
+                        <div
+                            class="scan-segmented"
+                            role="tablist"
+                            aria-label="Scan purpose"
+                        >
+                            <button
+                                type="button"
+                                class="scan-tab on"
+                                role="tab"
+                                aria-selected="true"
+                                data-scan-intent="add"
+                            >
+                                Add to Pantry
+                            </button>
+                            <button
+                                type="button"
+                                class="scan-tab"
+                                role="tab"
+                                aria-selected="false"
+                                data-scan-intent="use"
+                            >
+                                Use from Pantry
+                            </button>
+                        </div>
+                        <p id="scan-intent-hint" class="muted">
+                            Record or upload a pantry, fridge, or freezer video
+                            or photo. Munch pulls serving macros automatically
+                            and processes media transiently.
                         </p>
                         <div
-                            class="photo-capture"
-                            data-photo-capture
-                            data-capture-review-button="#scan-pantry"
+                            class="scan-segmented scan-segmented-sub"
+                            role="tablist"
+                            aria-label="Capture type"
                         >
-                            <span class="photo-capture-label"
-                                >Pantry photo</span
+                            <button
+                                type="button"
+                                class="scan-tab on"
+                                role="tab"
+                                aria-selected="true"
+                                data-scan-media="photo"
                             >
-                            <div class="photo-capture-actions">
-                                <button
-                                    class="photo-capture-button"
-                                    type="button"
-                                    data-capture-action="camera"
-                                >
-                                    Take photo
-                                </button>
-                                <button
-                                    class="photo-capture-button"
-                                    type="button"
-                                    data-capture-action="library"
-                                >
-                                    Choose from library
-                                </button>
-                            </div>
-                            <input
-                                class="photo-capture-input"
-                                id="pantry-photo"
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp"
-                                hidden
-                            />
-                            <p
-                                class="tiny photo-capture-files"
-                                data-capture-files
-                                role="status"
-                            ></p>
+                                Photo
+                            </button>
+                            <button
+                                type="button"
+                                class="scan-tab"
+                                role="tab"
+                                aria-selected="false"
+                                data-scan-media="video"
+                            >
+                                Video
+                            </button>
                         </div>
-                        <button id="scan-pantry" type="button">
-                            Review photo
-                        </button>
+                        <div id="scan-pane-photo" class="stack">
+                            <div
+                                class="photo-capture"
+                                data-photo-capture
+                                data-capture-review-button="#scan-pantry"
+                            >
+                                <span class="photo-capture-label"
+                                    >Pantry photo</span
+                                >
+                                <div class="photo-capture-actions">
+                                    <button
+                                        class="photo-capture-button"
+                                        type="button"
+                                        data-capture-action="camera"
+                                    >
+                                        Take photo
+                                    </button>
+                                    <button
+                                        class="photo-capture-button"
+                                        type="button"
+                                        data-capture-action="library"
+                                    >
+                                        Choose from library
+                                    </button>
+                                </div>
+                                <input
+                                    class="photo-capture-input"
+                                    id="pantry-photo"
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    hidden
+                                />
+                                <p
+                                    class="tiny photo-capture-files"
+                                    data-capture-files
+                                    role="status"
+                                ></p>
+                            </div>
+                            <button id="scan-pantry" type="button">
+                                Review photo
+                            </button>
+                        </div>
+                        <div id="scan-pane-video" class="stack hidden">
+                            <div
+                                class="photo-capture"
+                                data-video-capture
+                                data-capture-review-button="#scan-pantry-video"
+                            >
+                                <span class="photo-capture-label"
+                                    >Pantry video</span
+                                >
+                                <div class="photo-capture-actions">
+                                    <button
+                                        class="photo-capture-button"
+                                        type="button"
+                                        data-capture-action="record-video"
+                                    >
+                                        Record video
+                                    </button>
+                                    <button
+                                        class="photo-capture-button"
+                                        type="button"
+                                        data-capture-action="library-video"
+                                    >
+                                        Choose video
+                                    </button>
+                                </div>
+                                <input
+                                    class="video-capture-input"
+                                    id="pantry-video"
+                                    type="file"
+                                    accept="video/mp4,video/quicktime,video/webm,video/*"
+                                    hidden
+                                />
+                                <p
+                                    class="tiny photo-capture-files"
+                                    data-capture-files
+                                    role="status"
+                                ></p>
+                            </div>
+                            <p class="note">
+                                Pan slowly shelf by shelf (up to 60 seconds).
+                                Saying amounts out loud helps with opaque boxes
+                                and hidden items.
+                            </p>
+                            <button id="scan-pantry-video" type="button">
+                                Review video
+                            </button>
+                        </div>
                     </div>
                 </dialog>
 
