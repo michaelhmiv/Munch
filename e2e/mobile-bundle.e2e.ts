@@ -221,6 +221,12 @@ export async function chooseInstalledPhoto() {
 export async function chooseInstalledPhotos() {
     return [];
 }
+export async function recordInstalledVideo() {
+    throw new Error("Video camera is unavailable in the bundle e2e");
+}
+export async function chooseInstalledVideo() {
+    return null;
+}
 export const LINK_PROMPT_NATIVE_HEADER = "x-munch-link-prompt-provider";
 export async function pendingNativeLinkPrompt() {
     return null;

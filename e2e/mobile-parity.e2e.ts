@@ -2554,6 +2554,14 @@ export async function chooseInstalledPhotos() {
     (window.__cameraCalls ??= []).push("library-multi");
     return [{ webPath: FIXTURE_PHOTO, metadata: { format: "png" } }];
 }
+export async function recordInstalledVideo() {
+    (window.__cameraCalls ??= []).push("record-video");
+    return null;
+}
+export async function chooseInstalledVideo() {
+    (window.__cameraCalls ??= []).push("library-video");
+    return null;
+}
 export async function scanInstalledBarcode() {
     throw new Error("Barcode scanning is unavailable in the bundle e2e");
 }
