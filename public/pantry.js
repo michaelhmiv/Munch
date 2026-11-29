@@ -1219,10 +1219,10 @@ async function previewImage(input, endpoint, mode) {
             method: "POST",
             body: form,
         });
-        closeSheet(input.closest("dialog.sheet"));
         if (targetEndpoint.endsWith("use-preview")) {
             appendNextScanToReview = false;
             renderUseReview(result);
+            closeSheet(input.closest("dialog.sheet"));
             status("Review deductions before confirming.");
         } else {
             const append = appendNextScanToReview && mode === "pantry";
@@ -1234,6 +1234,7 @@ async function previewImage(input, endpoint, mode) {
                 result.pantry_identity_reviews,
                 { append },
             );
+            closeSheet(input.closest("dialog.sheet"));
             status(
                 "Review detected items, amounts, and serving macros before applying.",
             );
@@ -1282,10 +1283,10 @@ async function previewVideo(input) {
             );
         }
         const result = await api(endpoint, { method: "POST", body: form });
-        closeSheet(input.closest("dialog.sheet"));
         if (scanIntent === "use") {
             appendNextScanToReview = false;
             renderUseReview(result);
+            closeSheet(input.closest("dialog.sheet"));
             status("Review deductions before confirming.");
         } else {
             const append = appendNextScanToReview;
@@ -1297,6 +1298,7 @@ async function previewVideo(input) {
                 result.pantry_identity_reviews,
                 { append },
             );
+            closeSheet(input.closest("dialog.sheet"));
             status(
                 "Review detected items, amounts, and serving macros before applying.",
             );
