@@ -759,3 +759,46 @@ describe("downscaleImageFile (decoder-resize fast path)", () => {
         expect(prepared).not.toBe(file);
     });
 });
+
+describe("video capture helpers", () => {
+    test("recognizes supported MP4, MOV, and WebM video files and rejects non-video files", async () => {
+        const { isSupportedVideoFile } = await import("./photo-capture.js");
+        expect(
+            isSupportedVideoFile(
+                new File([new Uint8Array([1])], "pantry.mp4", {
+                    type: "video/mp4",
+                }),
+            ),
+        ).toBe(true);
+        expect(
+            isSupportedVideoFile(
+                new File([new Uint8Array([1])], "clip.MOV", {
+                    type: "video/quicktime",
+                }),
+            ),
+        ).toBe(true);
+        expect(
+            isSupportedVideoFile(
+                new File([new Uint8Array([1])], "walkthrough.webm", {
+                    type: "",
+                }),
+            ),
+        ).toBe(true);
+        expect(
+            isSupportedVideoFile(
+                new File([new Uint8Array([1])], "receipt.jpg", {
+                    type: "image/jpeg",
+                }),
+            ),
+        ).toBe(false);
+    });
+
+    test("frameDifferenceScore distinguishes identical frames from panned shelf frames", async () => {
+        const { frameDifferenceScore } = await import("./photo-capture.js");
+        const a = new Uint8Array([10, 20, 30, 40]);
+        const same = new Uint8Array([10, 20, 30, 40]);
+        const panned = new Uint8Array([90, 120, 130, 140]);
+        expect(frameDifferenceScore(a, same)).toBe(0);
+        expect(frameDifferenceScore(a, panned)).toBeGreaterThan(50);
+    });
+});

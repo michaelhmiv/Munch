@@ -1,3 +1,4 @@
+import { naturalPortion } from "../food-providers/portions.js";
 import {
     encodeFoodCandidateId,
     getFoodSearchService,
@@ -17,6 +18,24 @@ export type PantryPlanningProfileSource =
     | "model_estimate"
     | "unresolved";
 
+export interface PantryPlanningNutrients {
+    calories: number | null;
+    protein_g: number | null;
+    carbs_g: number | null;
+    fat_g: number | null;
+    fiber_g: number | null;
+    sugar_g: number | null;
+    sodium_mg: number | null;
+}
+
+export interface PantryServingSummary {
+    label: string;
+    quantity: number | null;
+    unit: string | null;
+    grams: number | null;
+    nutrients: PantryPlanningNutrients;
+}
+
 export interface PantryPlanningProfile {
     inventory_item_id: string;
     profile_status: PantryPlanningProfileStatus;
@@ -29,15 +48,12 @@ export interface PantryPlanningProfile {
     basis_quantity: number | null;
     basis_unit: string | null;
     basis_grams: number | null;
-    nutrients: {
-        calories: number | null;
-        protein_g: number | null;
-        carbs_g: number | null;
-        fat_g: number | null;
-        fiber_g: number | null;
-        sugar_g: number | null;
-        sodium_mg: number | null;
-    };
+    serving_label?: string | null;
+    serving_quantity?: number | null;
+    serving_unit?: string | null;
+    serving_grams?: number | null;
+    serving?: PantryServingSummary | null;
+    nutrients: PantryPlanningNutrients;
     profile_version: number;
     enriched_at: string | null;
     updated_at: string;
@@ -186,13 +202,75 @@ export function classifyPantryFood(name: string): PantryPlanningClassification {
     return { category: "other", culinaryRoles: ["ingredient"] };
 }
 
+const PRESENCE_ONLY_STAPLE_CATEGORIES = new Set([
+    "spice",
+    "herb",
+    "sauce_condiment",
+    "acid",
+    "cooking_fat",
+]);
+
+const PRESENCE_ONLY_BAKING_STAPLES =
+    /\b(flour|sugar|brown sugar|powdered sugar|confectioners sugar|baking powder|baking soda|cornstarch|corn starch|cocoa powder|yeast|vanilla extract|almond extract|maple syrup|honey|molasses|kosher salt|sea salt|table salt|cooking spray|bouillon|broth concentrate|miso paste|tomato paste|fish sauce|oyster sauce|hoisin|vinegar)\b/;
+
+/**
+ * Low-maintenance kitchen staples that users shouldn't be asked to weigh
+ * after every cook ("a bag of flour", oils, spices, sauces, condiments).
+ * Visual pantry scans default these to `presence_only` ("On hand") unless
+ * an explicit weight came from a receipt or user edit.
+ */
+export function isPresenceOnlyStaple(name: string, category?: string): boolean {
+    const resolvedCategory = category ?? classifyPantryFood(name).category;
+    if (PRESENCE_ONLY_STAPLE_CATEGORIES.has(resolvedCategory)) return true;
+    const normalized = normalizeInventoryName(name);
+    return PRESENCE_ONLY_BAKING_STAPLES.test(normalized);
+}
+
 function finiteOrNull(value: unknown): number | null {
     return typeof value === "number" && Number.isFinite(value) && value >= 0
         ? value
         : null;
 }
 
-function compactNutrients(values?: NutrientValues) {
+function roundNutrient(value: number | null): number | null {
+    return value == null ? null : Math.round(value * 100) / 100;
+}
+
+function scalePlanningNutrients(
+    values: PantryPlanningNutrients,
+    factor: number,
+): PantryPlanningNutrients {
+    return {
+        calories:
+            values.calories == null
+                ? null
+                : roundNutrient(values.calories * factor),
+        protein_g:
+            values.protein_g == null
+                ? null
+                : roundNutrient(values.protein_g * factor),
+        carbs_g:
+            values.carbs_g == null
+                ? null
+                : roundNutrient(values.carbs_g * factor),
+        fat_g:
+            values.fat_g == null ? null : roundNutrient(values.fat_g * factor),
+        fiber_g:
+            values.fiber_g == null
+                ? null
+                : roundNutrient(values.fiber_g * factor),
+        sugar_g:
+            values.sugar_g == null
+                ? null
+                : roundNutrient(values.sugar_g * factor),
+        sodium_mg:
+            values.sodium_mg == null
+                ? null
+                : roundNutrient(values.sodium_mg * factor),
+    };
+}
+
+function compactNutrients(values?: NutrientValues): PantryPlanningNutrients {
     return {
         calories: finiteOrNull(values?.calories),
         protein_g: finiteOrNull(values?.protein_g),
@@ -204,9 +282,7 @@ function compactNutrients(values?: NutrientValues) {
     };
 }
 
-function hasCoreNutrition(
-    values: ReturnType<typeof compactNutrients>,
-): boolean {
+function hasCoreNutrition(values: PantryPlanningNutrients): boolean {
     return (
         values.calories !== null ||
         values.protein_g !== null ||
@@ -215,34 +291,138 @@ function hasCoreNutrition(
     );
 }
 
+export function buildServingSummary(input: {
+    basisQuantity: number | null;
+    basisUnit: string | null;
+    basisGrams: number | null;
+    servingLabel?: string | null;
+    servingQuantity?: number | null;
+    servingUnit?: string | null;
+    servingGrams?: number | null;
+    nutrients: PantryPlanningNutrients;
+}): PantryServingSummary | null {
+    if (!hasCoreNutrition(input.nutrients)) return null;
+    const label = input.servingLabel?.trim() || null;
+    const sGrams =
+        input.servingGrams != null && input.servingGrams > 0
+            ? input.servingGrams
+            : null;
+    const bGrams =
+        input.basisGrams != null && input.basisGrams > 0
+            ? input.basisGrams
+            : null;
+    if (label && sGrams != null && bGrams != null) {
+        return {
+            label,
+            quantity: input.servingQuantity ?? null,
+            unit: input.servingUnit ?? null,
+            grams: sGrams,
+            nutrients: scalePlanningNutrients(input.nutrients, sGrams / bGrams),
+        };
+    }
+    if (label) {
+        return {
+            label,
+            quantity: input.servingQuantity ?? input.basisQuantity,
+            unit: input.servingUnit ?? input.basisUnit,
+            grams: sGrams ?? bGrams,
+            nutrients: input.nutrients,
+        };
+    }
+    if (input.basisQuantity != null && input.basisUnit) {
+        return {
+            label: `${input.basisQuantity} ${input.basisUnit}`,
+            quantity: input.basisQuantity,
+            unit: input.basisUnit,
+            grams: bGrams,
+            nutrients: input.nutrients,
+        };
+    }
+    return null;
+}
+
 function candidateBasis(candidate: FoodCandidate) {
     const per100g = compactNutrients(candidate.nutrientsPer100g);
+    const preferredServing = naturalPortion(
+        candidate.portions.filter((portion) =>
+            hasCoreNutrition(compactNutrients(portion.nutrients)),
+        ),
+    );
     if (hasCoreNutrition(per100g)) {
+        const servingLabel = preferredServing?.label?.trim() || "100 g";
+        const servingQuantity =
+            preferredServing && preferredServing.amount > 0
+                ? preferredServing.amount
+                : 100;
+        const servingUnit =
+            preferredServing?.unit?.trim() ||
+            (preferredServing ? preferredServing.label.trim() : "g");
+        const servingGrams =
+            preferredServing?.gramWeight && preferredServing.gramWeight > 0
+                ? preferredServing.gramWeight
+                : 100;
+        const servingNutrients = preferredServing
+            ? compactNutrients(preferredServing.nutrients)
+            : per100g;
         return {
             basisQuantity: 100,
             basisUnit: "g",
             basisGrams: 100,
+            servingLabel,
+            servingQuantity,
+            servingUnit,
+            servingGrams,
+            serving: {
+                label: servingLabel,
+                quantity: servingQuantity,
+                unit: servingUnit,
+                grams: servingGrams,
+                nutrients: servingNutrients,
+            } satisfies PantryServingSummary,
             nutrients: per100g,
         };
     }
-    const portion = candidate.portions.find((value) =>
-        hasCoreNutrition(compactNutrients(value.nutrients)),
-    );
+    const portion =
+        preferredServing ??
+        candidate.portions.find((value) =>
+            hasCoreNutrition(compactNutrients(value.nutrients)),
+        );
     if (portion) {
+        const amount = portion.amount > 0 ? portion.amount : 1;
+        const unit = portion.unit || portion.label || "serving";
+        const label = portion.label?.trim() || `${amount} ${unit}`;
+        const grams =
+            portion.gramWeight && portion.gramWeight > 0
+                ? portion.gramWeight
+                : null;
+        const nutrients = compactNutrients(portion.nutrients);
         return {
-            basisQuantity: portion.amount > 0 ? portion.amount : 1,
-            basisUnit: portion.unit || portion.label || "serving",
-            basisGrams:
-                portion.gramWeight && portion.gramWeight > 0
-                    ? portion.gramWeight
-                    : null,
-            nutrients: compactNutrients(portion.nutrients),
+            basisQuantity: amount,
+            basisUnit: unit,
+            basisGrams: grams,
+            servingLabel: label,
+            servingQuantity: amount,
+            servingUnit: unit,
+            servingGrams: grams,
+            serving: {
+                label,
+                quantity: amount,
+                unit,
+                grams,
+                nutrients,
+            } satisfies PantryServingSummary,
+            nutrients,
         };
     }
     return {
         basisQuantity: null,
         basisUnit: null,
         basisGrams: null,
+        servingLabel: null,
+        servingQuantity: null,
+        servingUnit: null,
+        servingGrams: null,
+        serving: null,
         nutrients: compactNutrients(undefined),
     };
 }
@@ -270,6 +450,11 @@ export function planningProfileFromCandidate(
         basis_quantity: basis.basisQuantity,
         basis_unit: basis.basisUnit,
         basis_grams: basis.basisGrams,
+        serving_label: basis.servingLabel,
+        serving_quantity: basis.servingQuantity,
+        serving_unit: basis.servingUnit,
+        serving_grams: basis.servingGrams,
+        serving: basis.serving,
         nutrients: basis.nutrients,
         profile_version: PANTRY_PLANNING_PROFILE_VERSION,
     };
@@ -294,14 +479,39 @@ export function heuristicPlanningProfile(
         basis_quantity: null,
         basis_unit: null,
         basis_grams: null,
+        serving_label: null,
+        serving_quantity: null,
+        serving_unit: null,
+        serving_grams: null,
+        serving: null,
         nutrients: compactNutrients(undefined),
         profile_version: PANTRY_PLANNING_PROFILE_VERSION,
     };
 }
 
-function serializeProfile(row: Record<string, unknown>): PantryPlanningProfile {
+export function serializePlanningProfileRow(
+    row: Record<string, unknown>,
+): PantryPlanningProfile {
     const value = (key: string) =>
         row[key] == null ? null : finiteOrNull(Number(row[key]));
+    const basisQuantity = value("basis_quantity");
+    const basisUnit = row.basis_unit == null ? null : String(row.basis_unit);
+    const basisGrams = value("basis_grams");
+    const servingLabel =
+        row.serving_label == null ? null : String(row.serving_label);
+    const servingQuantity = value("serving_quantity");
+    const servingUnit =
+        row.serving_unit == null ? null : String(row.serving_unit);
+    const servingGrams = value("serving_grams");
+    const nutrients: PantryPlanningNutrients = {
+        calories: value("calories"),
+        protein_g: value("protein_g"),
+        carbs_g: value("carbs_g"),
+        fat_g: value("fat_g"),
+        fiber_g: value("fiber_g"),
+        sugar_g: value("sugar_g"),
+        sodium_mg: value("sodium_mg"),
+    };
     return {
         inventory_item_id: String(row.inventory_item_id),
         profile_status: String(
@@ -317,18 +527,24 @@ function serializeProfile(row: Record<string, unknown>): PantryPlanningProfile {
         culinary_roles: Array.isArray(row.culinary_roles)
             ? row.culinary_roles.map(String)
             : [],
-        basis_quantity: value("basis_quantity"),
-        basis_unit: row.basis_unit == null ? null : String(row.basis_unit),
-        basis_grams: value("basis_grams"),
-        nutrients: {
-            calories: value("calories"),
-            protein_g: value("protein_g"),
-            carbs_g: value("carbs_g"),
-            fat_g: value("fat_g"),
-            fiber_g: value("fiber_g"),
-            sugar_g: value("sugar_g"),
-            sodium_mg: value("sodium_mg"),
-        },
+        basis_quantity: basisQuantity,
+        basis_unit: basisUnit,
+        basis_grams: basisGrams,
+        serving_label: servingLabel,
+        serving_quantity: servingQuantity,
+        serving_unit: servingUnit,
+        serving_grams: servingGrams,
+        serving: buildServingSummary({
+            basisQuantity,
+            basisUnit,
+            basisGrams,
+            servingLabel,
+            servingQuantity,
+            servingUnit,
+            servingGrams,
+            nutrients,
+        }),
+        nutrients,
         profile_version: Number(row.profile_version),
         enriched_at:
             row.enriched_at == null
@@ -353,7 +569,9 @@ async function readIdentity(
                    p.profile_status, p.source_type, p.source_provider,
                    p.source_food_id, p.match_confidence, p.category,
                    p.culinary_roles, p.basis_quantity, p.basis_unit,
-                   p.basis_grams, p.calories, p.protein_g, p.carbs_g,
+                   p.basis_grams, p.serving_label, p.serving_quantity,
+                   p.serving_unit, p.serving_grams,
+                   p.calories, p.protein_g, p.carbs_g,
                    p.fat_g, p.fiber_g, p.sugar_g, p.sodium_mg,
                    p.profile_version, p.enriched_at, p.updated_at as profile_updated_at
             from munch.inventory_items i
@@ -378,7 +596,7 @@ async function readIdentity(
         if (!row.profile_inventory_item_id) return { item, profile: null };
         return {
             item,
-            profile: serializeProfile({
+            profile: serializePlanningProfileRow({
                 inventory_item_id: row.profile_inventory_item_id,
                 profile_status: row.profile_status,
                 source_type: row.source_type,
@@ -390,6 +608,10 @@ async function readIdentity(
                 basis_quantity: row.basis_quantity,
                 basis_unit: row.basis_unit,
                 basis_grams: row.basis_grams,
+                serving_label: row.serving_label,
+                serving_quantity: row.serving_quantity,
+                serving_unit: row.serving_unit,
+                serving_grams: row.serving_grams,
                 calories: row.calories,
                 protein_g: row.protein_g,
                 carbs_g: row.carbs_g,
@@ -441,19 +663,28 @@ function postgresTextArrayLiteral(values: string[]): string {
         .join(",")}}`;
 }
 
-async function persistProfile(
+export async function persistInventoryItemProfile(
     userId: string,
     profile: Omit<PantryPlanningProfile, "updated_at" | "enriched_at">,
 ): Promise<PantryPlanningProfile> {
     return withUserDatabase(userId, async (tx) => {
         const n = profile.nutrients;
         const culinaryRoles = postgresTextArrayLiteral(profile.culinary_roles);
+        const servingLabel =
+            profile.serving_label ?? profile.serving?.label ?? null;
+        const servingQuantity =
+            profile.serving_quantity ?? profile.serving?.quantity ?? null;
+        const servingUnit =
+            profile.serving_unit ?? profile.serving?.unit ?? null;
+        const servingGrams =
+            profile.serving_grams ?? profile.serving?.grams ?? null;
         const rows = await tx<Array<Record<string, unknown>>>`
             insert into munch.inventory_item_profiles (
                 inventory_item_id, profile_status, source_type,
                 source_provider, source_food_id, match_confidence,
                 category, culinary_roles, basis_quantity, basis_unit,
-                basis_grams, calories, protein_g, carbs_g, fat_g,
+                basis_grams, serving_label, serving_quantity, serving_unit,
+                serving_grams, calories, protein_g, carbs_g, fat_g,
                 fiber_g, sugar_g, sodium_mg, profile_version,
                 enriched_at, updated_at
             ) values (
@@ -462,7 +693,9 @@ async function persistProfile(
                 ${profile.source_food_id}, ${profile.match_confidence},
                 ${profile.category}, ${culinaryRoles}::text[],
                 ${profile.basis_quantity}, ${profile.basis_unit},
-                ${profile.basis_grams}, ${n.calories}, ${n.protein_g},
+                ${profile.basis_grams}, ${servingLabel},
+                ${servingQuantity}, ${servingUnit}, ${servingGrams},
+                ${n.calories}, ${n.protein_g},
                 ${n.carbs_g}, ${n.fat_g}, ${n.fiber_g}, ${n.sugar_g},
                 ${n.sodium_mg}, ${PANTRY_PLANNING_PROFILE_VERSION}, now(), now()
             )
@@ -477,6 +710,10 @@ async function persistProfile(
                 basis_quantity = excluded.basis_quantity,
                 basis_unit = excluded.basis_unit,
                 basis_grams = excluded.basis_grams,
+                serving_label = excluded.serving_label,
+                serving_quantity = excluded.serving_quantity,
+                serving_unit = excluded.serving_unit,
+                serving_grams = excluded.serving_grams,
                 calories = excluded.calories,
                 protein_g = excluded.protein_g,
                 carbs_g = excluded.carbs_g,
@@ -490,8 +727,37 @@ async function persistProfile(
         `;
         if (!rows[0])
             throw new Error("Pantry planning profile returned no row");
-        return serializeProfile(rows[0]);
+        return serializePlanningProfileRow(rows[0]);
     });
+}
+
+export async function persistResolvedPantryProfilesBestEffort(input: {
+    userId: string;
+    profiles: Array<Omit<PantryPlanningProfile, "updated_at" | "enriched_at">>;
+}): Promise<Map<string, PantryPlanningProfile>> {
+    const results = new Map<string, PantryPlanningProfile>();
+    const list = input.profiles.slice(0, 100);
+    const concurrency = Math.min(4, list.length);
+    let cursor = 0;
+    await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+            while (cursor < list.length) {
+                const entry = list[cursor++]!;
+                try {
+                    const persisted = await persistInventoryItemProfile(
+                        input.userId,
+                        entry,
+                    );
+                    results.set(entry.inventory_item_id, persisted);
+                } catch (error) {
+                    console.warn(
+                        `[pantry_planning] resolved profile persistence skipped item=${entry.inventory_item_id} error=${error instanceof Error ? error.name : "unknown"}`,
+                    );
+                }
+            }
+        }),
+    );
+    return results;
 }
 
 export async function enrichInventoryItemProfile(input: {
@@ -526,7 +792,7 @@ export async function enrichInventoryItemProfile(input: {
           )
         : heuristicPlanningProfile(identity.item.id, identity.item.name);
     try {
-        return await persistProfile(input.userId, profile);
+        return await persistInventoryItemProfile(input.userId, profile);
     } catch (error) {
         // Household viewers can read Pantry but intentionally cannot write the shared
         // profile cache. Return the in-memory heuristic/provider profile instead of
@@ -549,7 +815,7 @@ export async function enrichPantryItemsBestEffort(input: {
 }): Promise<Map<string, PantryPlanningProfile>> {
     const ids = [...new Set(input.inventoryItemIds)].slice(
         0,
-        Math.max(1, Math.min(50, input.limit ?? 24)),
+        Math.max(1, Math.min(100, input.limit ?? 24)),
     );
     const results = new Map<string, PantryPlanningProfile>();
     const concurrency = Math.min(4, ids.length);
@@ -590,7 +856,7 @@ export async function getStoredPlanningProfiles(
         `;
         return new Map(
             rows.map((row) => {
-                const profile = serializeProfile(row);
+                const profile = serializePlanningProfileRow(row);
                 return [profile.inventory_item_id, profile] as const;
             }),
         );

@@ -458,6 +458,10 @@ describe("fallback drill: receipt ScaleDown labels-only fallback", () => {
         expect(built?.extractionsUrl).toBe(
             "https://openrouter.ai/api/alpha/extractions",
         );
+        expect(built?.videoModels).toEqual([
+            "meta/muse-ember",
+            "google/gemini-2.5-flash",
+        ]);
         expect(
             inventoryVisionConfig({
                 OPENROUTER_API_KEY: "test",
@@ -465,5 +469,134 @@ describe("fallback drill: receipt ScaleDown labels-only fallback", () => {
                 MUNCH_RECEIPT_FALLBACK_MODEL: "",
             })?.receiptFallbackModel,
         ).toBeNull();
+    });
+});
+
+describe("pantry video & multi-frame vision", () => {
+    test("sends video_url with quicktime->mov normalization, zero-nutrition strict schema, and falls back on HTTP 500", async () => {
+        const { previewInventoryVideo } = await import("./vision.js");
+        const modelsCalled: string[] = [];
+        let capturedBody: Record<string, any> = {};
+        const preview = await previewInventoryVideo(
+            {
+                mode: "pantry_video",
+                mimeType: "video/quicktime",
+                bytes: new Uint8Array([0, 1, 2, 3]),
+            },
+            {
+                ...config,
+                videoModels: ["meta/muse-ember", "google/gemini-2.5-flash"],
+            },
+            {
+                fetcher: async (_url, init) => {
+                    const body = JSON.parse(String(init?.body ?? "{}"));
+                    modelsCalled.push(body.model);
+                    capturedBody = body;
+                    if (body.model === "meta/muse-ember") {
+                        return new Response("upstream down", { status: 500 });
+                    }
+                    return new Response(
+                        JSON.stringify({
+                            choices: [
+                                {
+                                    message: {
+                                        content: JSON.stringify({
+                                            lines: [
+                                                {
+                                                    raw_label:
+                                                        "Ground Beef 2.5 lb",
+                                                    name: "Ground beef",
+                                                    brand: null,
+                                                    quantity: 2.5,
+                                                    unit: "lb",
+                                                    is_food: true,
+                                                    confidence: 0.93,
+                                                    location: "fridge",
+                                                },
+                                            ],
+                                            notes: [],
+                                        }),
+                                    },
+                                },
+                            ],
+                        }),
+                        {
+                            status: 200,
+                            headers: { "content-type": "application/json" },
+                        },
+                    );
+                },
+            },
+        );
+        expect(modelsCalled).toEqual([
+            "meta/muse-ember",
+            "meta/muse-ember",
+            "google/gemini-2.5-flash",
+        ]);
+        expect(capturedBody.provider).toEqual({ data_collection: "deny" });
+        const userParts = capturedBody.messages[1].content;
+        expect(userParts[1].type).toBe("video_url");
+        expect(userParts[1].video_url.url).toStartWith(
+            "data:video/mov;base64,",
+        );
+        expect(preview.lines).toHaveLength(1);
+        expect(preview.lines[0]!.name).toBe("Ground beef");
+        expect(preview.lines[0]!.quantity).toBe(2.5);
+    });
+
+    test("sends multiple keyframes in one deduplicated request and enforces caps", async () => {
+        const { previewInventoryFrames } = await import("./vision.js");
+        let partsCount = 0;
+        const preview = await previewInventoryFrames(
+            {
+                mode: "pantry_use",
+                frames: [
+                    { mimeType: "image/jpeg", bytes: new Uint8Array([1, 2]) },
+                    { mimeType: "image/jpeg", bytes: new Uint8Array([3, 4]) },
+                ],
+            },
+            config,
+            {
+                fetcher: async (_url, init) => {
+                    const body = JSON.parse(String(init?.body ?? "{}"));
+                    partsCount = body.messages[1].content.length;
+                    return new Response(
+                        JSON.stringify({
+                            choices: [
+                                {
+                                    message: {
+                                        content: JSON.stringify({
+                                            lines: [
+                                                {
+                                                    raw_label: "Yellow onion",
+                                                    name: "Yellow onion",
+                                                    brand: null,
+                                                    quantity: 1,
+                                                    unit: "count",
+                                                    is_food: true,
+                                                    confidence: 0.9,
+                                                    location: "pantry",
+                                                },
+                                            ],
+                                            notes: [],
+                                        }),
+                                    },
+                                },
+                            ],
+                        }),
+                        { status: 200 },
+                    );
+                },
+            },
+        );
+        expect(partsCount).toBe(3); // 1 text prompt + 2 image_url frames
+        expect(preview.lines[0]!.name).toBe("Yellow onion");
+
+        await expect(
+            previewInventoryFrames(
+                { mode: "pantry_video", frames: [] },
+                config,
+            ),
+        ).rejects.toThrow("1 to 16 images");
     });
 });

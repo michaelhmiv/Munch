@@ -1155,3 +1155,212 @@ export async function applyPantryDrawdown(
         return { status: "not_applied", reason: "drawdown_failed", lines: [] };
     }
 }
+
+export type PantryUseDefaultAction =
+    "consume" | "consume_all" | "mark_low" | "keep";
+
+export interface PantryUsePreviewMatchedItem {
+    detected_name: string;
+    detected_quantity: number | null;
+    detected_unit: string | null;
+    inventory_item_id: string;
+    pantry_name: string;
+    location: PantryItem["location"];
+    quantity_mode: PantryItem["quantity_mode"];
+    stock_state: PantryItem["stock_state"];
+    current_quantity: number | null;
+    current_unit: string | null;
+    default_action: PantryUseDefaultAction;
+    suggested_use_quantity: number | null;
+    suggested_use_unit: string | null;
+    remainder_quantity: number | null;
+    remainder_text: string;
+    via: "deterministic" | "ai" | "identity";
+    anomaly: DrawdownAnomalyKind | null;
+}
+
+export interface PantryUsePreviewUnmatchedItem {
+    detected_name: string;
+    detected_quantity: number | null;
+    detected_unit: string | null;
+    reason: string;
+}
+
+export interface PantryUsePreviewResult {
+    enabled: boolean;
+    matched: PantryUsePreviewMatchedItem[];
+    unmatched: PantryUsePreviewUnmatchedItem[];
+}
+
+/**
+ * Dry-run drawdown planner for "Use from Pantry" prep scans.
+ *
+ * Runs the same deterministic + AI reconciliation + Seat B4 anomaly
+ * detection as `applyPantryDrawdown`, WITHOUT writing to the database.
+ * - Amount-tracked items (`exact` / `approximate`) propose a concrete
+ *   `consume` / `consume_all` deduction with before -> after preview.
+ * - `presence_only` staples (flour, oils, spices, sauces) match to the
+ *   pantry item but default to `keep` ("Still have some") with zero
+ *   numeric-quantity prompting — the user can flip to Low or Finished
+ *   in one tap.
+ */
+export async function previewPantryDrawdown(
+    input: {
+        userId: string;
+        scope: InventoryScope;
+        requirements: DrawdownRequirement[];
+    },
+    dependencies: Omit<ApplyPantryDrawdownDependencies, "reconcileFn"> = {},
+): Promise<PantryUsePreviewResult> {
+    const getPantryFn = dependencies.getPantryFn ?? getPantry;
+    const pantry = await getPantryFn({
+        userId: input.userId,
+        scope: input.scope,
+        limit: 200,
+    });
+    if (!pantry.enabled) {
+        return { enabled: false, matched: [], unmatched: [] };
+    }
+    if (input.requirements.length === 0) {
+        return { enabled: true, matched: [], unmatched: [] };
+    }
+
+    let plan = planDeterministicDrawdown(input.requirements, pantry.items);
+    if (plan.unresolved.length > 0) {
+        const config =
+            dependencies.aiConfig !== undefined
+                ? dependencies.aiConfig
+                : drawdownAiConfig();
+        if (config) {
+            try {
+                const aiMatches = await reconcileDrawdownWithAi(
+                    plan.unresolved.map((entry) => ({
+                        index: entry.index,
+                        requirement: input.requirements[entry.index]!,
+                    })),
+                    pantry.items,
+                    config,
+                    { fetcher: dependencies.fetcher },
+                );
+                if (aiMatches.size > 0) {
+                    plan = mergeAiDrawdownMatches(
+                        plan,
+                        input.requirements,
+                        pantry.items,
+                        aiMatches,
+                    );
+                }
+            } catch (error) {
+                console.info(
+                    `[pantry_use_preview] ai_reconcile=unavailable detail=${error instanceof Error ? error.message.slice(0, 200) : "unknown"}`,
+                );
+            }
+        }
+    }
+
+    const { lines } = finalizeDrawdownPlan(plan, input.requirements);
+    const anomalies = detectDrawdownAnomalies(
+        input.requirements,
+        pantry.items,
+        lines,
+    );
+    const anomalyByIndex = new Map(
+        anomalies.map((entry) => [entry.index, entry.kind] as const),
+    );
+    const itemById = new Map(pantry.items.map((item) => [item.id, item]));
+    const opByIndex = new Map(
+        plan.operations.map((entry) => [entry.index, entry.operation] as const),
+    );
+
+    const matched: PantryUsePreviewMatchedItem[] = [];
+    const unmatched: PantryUsePreviewUnmatchedItem[] = [];
+    const seenMatchedItemIds = new Set<string>();
+
+    input.requirements.forEach((req, index) => {
+        const line = lines[index]!;
+        if (line.status === "applied" && line.pantry_item_id) {
+            const item = itemById.get(line.pantry_item_id);
+            if (!item) return;
+            const op = opByIndex.get(index);
+            const isPresence =
+                item.quantity_mode === "presence_only" || item.quantity == null;
+            const defaultAction: PantryUseDefaultAction = isPresence
+                ? "keep"
+                : op?.action === "consume_all"
+                  ? "consume_all"
+                  : "consume";
+            seenMatchedItemIds.add(item.id);
+            matched.push({
+                detected_name: req.name,
+                detected_quantity: req.quantity ?? null,
+                detected_unit: req.unit ?? null,
+                inventory_item_id: item.id,
+                pantry_name: item.name,
+                location: item.location,
+                quantity_mode: item.quantity_mode,
+                stock_state: item.stock_state,
+                current_quantity: item.quantity,
+                current_unit: item.unit,
+                default_action: defaultAction,
+                suggested_use_quantity: isPresence ? null : line.used_quantity,
+                suggested_use_unit: isPresence
+                    ? null
+                    : (line.used_unit ?? item.unit),
+                remainder_quantity: isPresence ? null : line.remainder_quantity,
+                remainder_text: isPresence ? "On hand" : line.remainder_text,
+                via: line.via ?? "deterministic",
+                anomaly: anomalyByIndex.get(index) ?? null,
+            });
+            return;
+        }
+
+        // Check if this requirement actually matches an existing presence-only
+        // or unitless Pantry item (which deterministic drawdown skipped to
+        // honor #283). Surface it so the user gets Still have some / Low / Finished.
+        const identityMatch = bestInventoryMatch(pantry.items, {
+            name: req.name,
+            quantity: req.quantity ?? undefined,
+            unit: req.unit ?? undefined,
+        });
+        if (identityMatch && !seenMatchedItemIds.has(identityMatch.item.id)) {
+            const item = itemById.get(identityMatch.item.id);
+            if (item) {
+                seenMatchedItemIds.add(item.id);
+                const isPresence =
+                    item.quantity_mode === "presence_only" ||
+                    item.quantity == null;
+                matched.push({
+                    detected_name: req.name,
+                    detected_quantity: req.quantity ?? null,
+                    detected_unit: req.unit ?? null,
+                    inventory_item_id: item.id,
+                    pantry_name: item.name,
+                    location: item.location,
+                    quantity_mode: item.quantity_mode,
+                    stock_state: item.stock_state,
+                    current_quantity: item.quantity,
+                    current_unit: item.unit,
+                    default_action: "keep",
+                    suggested_use_quantity: null,
+                    suggested_use_unit: item.unit,
+                    remainder_quantity: item.quantity,
+                    remainder_text: isPresence
+                        ? "On hand"
+                        : `${formatDrawdownQuantity(item.quantity!)} ${item.unit ?? ""}`.trim(),
+                    via: "identity",
+                    anomaly: null,
+                });
+                return;
+            }
+        }
+
+        unmatched.push({
+            detected_name: req.name,
+            detected_quantity: req.quantity ?? null,
+            detected_unit: req.unit ?? null,
+            reason: line.reason ?? "not in pantry",
+        });
+    });
+
+    return { enabled: true, matched, unmatched };
+}

@@ -233,6 +233,18 @@ export async function chooseInstalledPhoto() {
     return null;
 }
 
+export async function chooseInstalledPhotos() {
+    return [];
+}
+
+export async function recordInstalledVideo() {
+    throw new Error("Video camera is unavailable in the iOS smoke fixture");
+}
+
+export async function chooseInstalledVideo() {
+    return null;
+}
+
 export async function scanInstalledBarcode() {
     throw new Error("Barcode scanning is unavailable in the iOS smoke fixture");
 }

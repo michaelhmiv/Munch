@@ -60,16 +60,29 @@ app.use("*", async (c, next) => {
     }
 });
 
-app.use(
-    "*",
-    bodyLimit({
-        // Receipt/Pantry images remain transient; Cook photos are validated and
-        // persisted by the Cook media service. Individual handlers enforce
-        // stricter 8 MB image limits.
-        maxSize: 10 * 1024 * 1024,
-        onError: (c) => c.json({ error: "payload_too_large" }, 413),
-    }),
-);
+const globalBodyLimit = bodyLimit({
+    // Receipt/Pantry images remain transient; Cook photos are validated and
+    // persisted by the Cook media service. Individual handlers enforce
+    // stricter 8 MB image limits.
+    maxSize: 10 * 1024 * 1024,
+    onError: (c) => c.json({ error: "payload_too_large" }, 413),
+});
+const pantryVideoBodyLimit = bodyLimit({
+    // Transient Pantry walkthrough videos and prep clips (handler enforces
+    // strict 20 MB video / 8 MB image-frame limits).
+    maxSize: 22 * 1024 * 1024,
+    onError: (c) => c.json({ error: "payload_too_large" }, 413),
+});
+
+app.use("*", async (c, next) => {
+    if (
+        c.req.path === "/api/app/pantry/video-preview" ||
+        c.req.path === "/api/app/pantry/use-preview"
+    ) {
+        return pantryVideoBodyLimit(c, next);
+    }
+    return globalBodyLimit(c, next);
+});
 
 app.use(
     "*",

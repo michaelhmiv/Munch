@@ -162,13 +162,15 @@
                             or grocery-receipt image through the Munch website,
                             Munch sends that image transiently to its configured
                             AI processor to extract structured food or purchase
-                            candidates. The raw image is not written to the
-                            Munch PostgreSQL database or account export.
-                            Uncertain detections are presented for review before
-                            they can change Pantry inventory. Images uploaded
-                            directly to ChatGPT are handled by ChatGPT under
-                            OpenAI's policies; Munch receives only the
-                            structured tool arguments ChatGPT sends to the
+                            candidates. Short Pantry walkthrough videos and
+                            ingredient prep photos follow the same transient
+                            processing rule. The raw image or video is not
+                            written to the Munch PostgreSQL database or account
+                            export. Uncertain detections are presented for
+                            review before they can change Pantry inventory.
+                            Images uploaded directly to ChatGPT are handled by
+                            ChatGPT under OpenAI's policies; Munch receives only
+                            the structured tool arguments ChatGPT sends to the
                             connected Munch app.
                         </p>
                         <h3>Pantry meal planning</h3>

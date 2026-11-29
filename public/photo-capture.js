@@ -23,6 +23,9 @@
  */
 
 export const PHOTO_CAPTURE_CHANGE_EVENT = "photo-capture:change";
+export const VIDEO_CAPTURE_CHANGE_EVENT = "video-capture:change";
+export const VIDEO_MAX_BYTES = 20 * 1024 * 1024;
+export const VIDEO_MAX_DURATION_SECONDS = 60;
 
 /** Long-edge cap for client-side downscale before upload (P7). Phone
  * cameras ship 3–8 MB frames; the vision model needs none of that
@@ -90,7 +93,9 @@ export function updatePhotoCaptureFileList(control, files) {
  * observable state as a user picking the files on the web.
  */
 export function setPhotoCaptureFiles(control, files, { append = false } = {}) {
-    const input = control?.querySelector?.("input.photo-capture-input");
+    const input = control?.querySelector?.(
+        "input.photo-capture-input, input.video-capture-input",
+    );
     if (!input) return false;
     const transfer = new DataTransfer();
     if (append) {
@@ -99,8 +104,11 @@ export function setPhotoCaptureFiles(control, files, { append = false } = {}) {
     for (const file of files ?? []) transfer.items.add(file);
     input.files = transfer.files;
     updatePhotoCaptureFileList(control, input.files);
+    const eventName = input.classList.contains("video-capture-input")
+        ? VIDEO_CAPTURE_CHANGE_EVENT
+        : PHOTO_CAPTURE_CHANGE_EVENT;
     control.dispatchEvent(
-        new CustomEvent(PHOTO_CAPTURE_CHANGE_EVENT, {
+        new CustomEvent(eventName, {
             bubbles: true,
             detail: { control, files: [...input.files] },
         }),
@@ -122,11 +130,16 @@ export function installPhotoCapture() {
     document.addEventListener("click", (event) => {
         const button = event.target?.closest?.("[data-capture-action]");
         if (!button) return;
-        const control = button.closest("[data-photo-capture]");
+        const control = button.closest(
+            "[data-photo-capture], [data-video-capture]",
+        );
         if (!control || control.dataset.nativeCapture === "true") return;
-        const input = control.querySelector("input.photo-capture-input");
+        const input = control.querySelector(
+            "input.photo-capture-input, input.video-capture-input",
+        );
         if (!input) return;
-        if (button.dataset.captureAction === "camera") {
+        const action = button.dataset.captureAction;
+        if (action === "camera" || action === "record-video") {
             input.setAttribute("capture", "environment");
         } else {
             input.removeAttribute("capture");
@@ -136,15 +149,24 @@ export function installPhotoCapture() {
     document.addEventListener("change", (event) => {
         const input = event.target;
         if (!(input instanceof HTMLInputElement)) return;
-        if (!input.classList?.contains("photo-capture-input")) return;
-        const control = input.closest("[data-photo-capture]");
+        const isPhoto = input.classList?.contains("photo-capture-input");
+        const isVideo = input.classList?.contains("video-capture-input");
+        if (!isPhoto && !isVideo) return;
+        const control = input.closest(
+            isVideo ? "[data-video-capture]" : "[data-photo-capture]",
+        );
         if (!control) return;
         updatePhotoCaptureFileList(control, input.files);
         control.dispatchEvent(
-            new CustomEvent(PHOTO_CAPTURE_CHANGE_EVENT, {
-                bubbles: true,
-                detail: { control, files: [...(input.files ?? [])] },
-            }),
+            new CustomEvent(
+                isVideo
+                    ? VIDEO_CAPTURE_CHANGE_EVENT
+                    : PHOTO_CAPTURE_CHANGE_EVENT,
+                {
+                    bubbles: true,
+                    detail: { control, files: [...(input.files ?? [])] },
+                },
+            ),
         );
     });
 }
@@ -711,5 +733,180 @@ export async function downscaleImageFile(
         });
     } catch {
         return file;
+    }
+}
+
+const SUPPORTED_VIDEO_TYPE = /^video\/(mp4|mpeg|quicktime|mov|webm)$/i;
+const SUPPORTED_VIDEO_EXT = /\.(mp4|m4v|mov|mpeg|mpg|webm)$/i;
+
+export function isSupportedVideoFile(file) {
+    if (!file) return false;
+    if (SUPPORTED_VIDEO_TYPE.test(String(file.type || ""))) return true;
+    return SUPPORTED_VIDEO_EXT.test(String(file.name || ""));
+}
+
+/**
+ * Compute mean absolute luminance difference (0..255) between two
+ * small grayscale buffers. Used to skip near-duplicate frames when
+ * extracting keyframes from a pantry walkthrough video.
+ */
+export function frameDifferenceScore(prevLuma, nextLuma) {
+    if (!prevLuma || !nextLuma || prevLuma.length !== nextLuma.length) {
+        return 255;
+    }
+    let total = 0;
+    for (let i = 0; i < prevLuma.length; i += 1) {
+        total += Math.abs(prevLuma[i] - nextLuma[i]);
+    }
+    return prevLuma.length ? total / prevLuma.length : 255;
+}
+
+function thumbnailLuma(ctx, width, height) {
+    const data = ctx.getImageData(0, 0, width, height).data;
+    const luma = new Uint8Array(width * height);
+    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+        luma[p] = Math.round(
+            0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2],
+        );
+    }
+    return luma;
+}
+
+function seekVideo(video, timeSeconds) {
+    return new Promise((resolve, reject) => {
+        const onSeeked = () => {
+            cleanup();
+            resolve();
+        };
+        const onError = () => {
+            cleanup();
+            reject(new Error("Unable to decode video frame."));
+        };
+        const cleanup = () => {
+            video.removeEventListener("seeked", onSeeked);
+            video.removeEventListener("error", onError);
+        };
+        video.addEventListener("seeked", onSeeked, { once: true });
+        video.addEventListener("error", onError, { once: true });
+        video.currentTime = timeSeconds;
+    });
+}
+
+/**
+ * Extract up to `maxFrames` sharp, non-duplicate JPEG keyframes from a
+ * local video File in the browser/WebView. Strips EXIF/GPS by canvas
+ * re-encoding and keeps combined payload well under the 8 MB frame cap.
+ */
+export async function extractVideoKeyframes(
+    file,
+    {
+        maxFrames = 14,
+        maxEdge = 1280,
+        quality = 0.82,
+        minDiffThreshold = 7,
+        maxDurationSeconds = VIDEO_MAX_DURATION_SECONDS,
+        onProgress = null,
+    } = {},
+) {
+    if (
+        typeof document === "undefined" ||
+        typeof URL === "undefined" ||
+        typeof URL.createObjectURL !== "function"
+    ) {
+        throw new Error("Video frame extraction is unavailable here.");
+    }
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = objectUrl;
+    try {
+        await new Promise((resolve, reject) => {
+            video.addEventListener("loadedmetadata", () => resolve(), {
+                once: true,
+            });
+            video.addEventListener(
+                "error",
+                () =>
+                    reject(
+                        new Error(
+                            "This video format could not be read in the browser.",
+                        ),
+                    ),
+                { once: true },
+            );
+        });
+        const duration = Number.isFinite(video.duration) ? video.duration : 0;
+        const effectiveDuration = Math.min(
+            Math.max(duration, 0.2),
+            maxDurationSeconds,
+        );
+        const targetSamples = Math.min(
+            Math.max(4, Math.ceil(effectiveDuration / 1.5)),
+            maxFrames + 6,
+        );
+        const fitted = fitWithinEdge(
+            video.videoWidth || 1280,
+            video.videoHeight || 720,
+            maxEdge,
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = fitted.width;
+        canvas.height = fitted.height;
+        const ctx = canvas.getContext("2d");
+        const thumbCanvas = document.createElement("canvas");
+        thumbCanvas.width = 32;
+        thumbCanvas.height = 32;
+        const thumbCtx = thumbCanvas.getContext("2d", {
+            willReadFrequently: true,
+        });
+        if (!ctx || !thumbCtx) {
+            throw new Error("Canvas is unavailable for video processing.");
+        }
+
+        const frames = [];
+        let lastLuma = null;
+        for (
+            let i = 0;
+            i < targetSamples && frames.length < maxFrames;
+            i += 1
+        ) {
+            const ratio = targetSamples === 1 ? 0 : i / (targetSamples - 1);
+            const t = Math.min(
+                Math.max(0.05, ratio * Math.max(0.1, effectiveDuration - 0.1)),
+                Math.max(0.05, effectiveDuration - 0.05),
+            );
+            await seekVideo(video, t);
+            thumbCtx.drawImage(video, 0, 0, 32, 32);
+            const luma = thumbnailLuma(thumbCtx, 32, 32);
+            const diff = frameDifferenceScore(lastLuma, luma);
+            if (lastLuma && diff < minDiffThreshold && i < targetSamples - 1) {
+                continue;
+            }
+            lastLuma = luma;
+            ctx.drawImage(video, 0, 0, fitted.width, fitted.height);
+            const blob = await new Promise((resolve) =>
+                canvas.toBlob(resolve, "image/jpeg", quality),
+            );
+            if (!blob) continue;
+            frames.push(
+                new File([blob], `frame-${frames.length + 1}.jpg`, {
+                    type: "image/jpeg",
+                    lastModified: Date.now(),
+                }),
+            );
+            onProgress?.(frames.length, maxFrames);
+        }
+        if (frames.length === 0) {
+            throw new Error(
+                "No readable frames could be extracted from video.",
+            );
+        }
+        return frames;
+    } finally {
+        video.removeAttribute("src");
+        video.load?.();
+        URL.revokeObjectURL(objectUrl);
     }
 }
