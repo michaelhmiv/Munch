@@ -19,38 +19,7 @@ export function registerBetterAuthRoutes(app: Hono): void {
     app.route("/", createHouseholdRouter());
     app.get("/api/auth/oauth2/authorize", async (c) => {
         await recoverMissingChatGptOAuthClient(c.req.raw);
-        const response = await getMunchBetterAuth().handler(c.req.raw);
-        const reqUrl = new URL(c.req.url);
-        const location = response.headers.get("location");
-        let redirectTarget: string | null = null;
-        let redirectError: string | null = null;
-        let redirectErrorDescription: string | null = null;
-        if (location) {
-            try {
-                const locUrl = new URL(location, reqUrl.origin);
-                redirectTarget = `${locUrl.origin}${locUrl.pathname}`;
-                redirectError = locUrl.searchParams.get("error");
-                redirectErrorDescription =
-                    locUrl.searchParams.get("error_description");
-            } catch {
-                redirectTarget = "unparseable";
-            }
-        }
-        console.log("[oauth2/authorize]", {
-            status: response.status,
-            clientId: reqUrl.searchParams.get("client_id"),
-            scope: reqUrl.searchParams.get("scope"),
-            resource: reqUrl.searchParams.get("resource"),
-            redirectUri: reqUrl.searchParams.get("redirect_uri"),
-            responseType: reqUrl.searchParams.get("response_type"),
-            codeChallengeMethod: reqUrl.searchParams.get(
-                "code_challenge_method",
-            ),
-            redirectTarget,
-            redirectError,
-            redirectErrorDescription,
-        });
-        return response;
+        return getMunchBetterAuth().handler(c.req.raw);
     });
     app.on(["GET", "POST"], "/api/auth/*", (c) =>
         getMunchBetterAuth().handler(c.req.raw),
