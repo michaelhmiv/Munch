@@ -109,7 +109,7 @@ try {
 
     expectJsonArray(
         client.scopes,
-        ["nutrition.read", "nutrition.write", "offline_access"],
+        ["openid", "nutrition.read", "nutrition.write", "offline_access"],
         "oauthClient.scopes",
     );
     expectJsonArray(

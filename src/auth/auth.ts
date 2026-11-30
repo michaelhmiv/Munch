@@ -11,10 +11,7 @@ import {
     sendBetterAuthVerificationEmail,
 } from "./email.js";
 import { buildScannerSafeMagicLink } from "./magic-link-url.js";
-import {
-    MUNCH_OAUTH_SCOPES,
-    munchMcpResourceUrl,
-} from "./oauth-scopes.js";
+import { MUNCH_OAUTH_SCOPES, munchMcpResourceUrl } from "./oauth-scopes.js";
 import {
     appleProviderOptions,
     appleSignInConfigured,
