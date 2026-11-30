@@ -11,11 +11,7 @@ import {
     sendBetterAuthVerificationEmail,
 } from "./email.js";
 import { buildScannerSafeMagicLink } from "./magic-link-url.js";
-import {
-    MUNCH_DEFAULT_OAUTH_SCOPES,
-    MUNCH_OAUTH_SCOPES,
-    munchMcpResourceUrl,
-} from "./oauth-scopes.js";
+import { MUNCH_OAUTH_SCOPES, munchMcpResourceUrl } from "./oauth-scopes.js";
 import {
     appleProviderOptions,
     appleSignInConfigured,
@@ -371,16 +367,12 @@ function createMunchBetterAuth() {
                 },
                 validAudiences: [munchMcpResourceUrl(config.baseUrl)],
                 scopes: [...MUNCH_OAUTH_SCOPES],
-                // Registration may request any provider scope (connector
-                // frameworks ask for `openid` at registration time). Without
-                // this, setting clientRegistrationDefaultScopes makes the
-                // plugin treat the defaults as the registration allowlist
-                // and reject `openid` with invalid_scope. The defaults below
-                // remain the grant for registrations that name no scope.
+                // Scope-less dynamic client registrations (such as Gemini)
+                // request `openid` at /oauth2/authorize based on discovery's
+                // scopes_supported. Grant all provider scopes by default so
+                // scope-less registrations aren't rejected with invalid_scope.
                 clientRegistrationAllowedScopes: [...MUNCH_OAUTH_SCOPES],
-                clientRegistrationDefaultScopes: [
-                    ...MUNCH_DEFAULT_OAUTH_SCOPES,
-                ],
+                clientRegistrationDefaultScopes: [...MUNCH_OAUTH_SCOPES],
                 accessTokenExpiresIn: 15 * 60,
                 refreshTokenExpiresIn: 90 * 24 * 60 * 60,
                 codeExpiresIn: 5 * 60,
