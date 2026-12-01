@@ -290,7 +290,10 @@ function renderReviewSection() {
             try {
                 const confirmed = lines.filter((l) => l.include !== false);
                 if (!confirmed.length) {
-                    pantryState.ctx?.toast("Select at least one item.", "error");
+                    pantryState.ctx?.toast(
+                        "Select at least one item.",
+                        "error",
+                    );
                     return;
                 }
                 if (rev.kind === "receipt") {
@@ -396,7 +399,8 @@ function openScanSheet() {
                         body: fd,
                     });
                     pantryState.review = {
-                        kind: pantryState.scanIntent === "use" ? "use" : "pantry",
+                        kind:
+                            pantryState.scanIntent === "use" ? "use" : "pantry",
                         title:
                             pantryState.scanIntent === "use"
                                 ? "Review deductions"
@@ -430,7 +434,8 @@ function openScanSheet() {
                         body: fd,
                     });
                     pantryState.review = {
-                        kind: pantryState.scanIntent === "use" ? "use" : "pantry",
+                        kind:
+                            pantryState.scanIntent === "use" ? "use" : "pantry",
                         title:
                             pantryState.scanIntent === "use"
                                 ? "Review deductions"
@@ -535,7 +540,8 @@ function openMealIdeasSheet() {
                     const card = document.createElement("article");
                     card.className = "meal-card";
                     const heading = document.createElement("h4");
-                    heading.textContent = idea.title || idea.name || "Meal idea";
+                    heading.textContent =
+                        idea.title || idea.name || "Meal idea";
                     card.append(heading);
                     if (idea.summary || idea.description) {
                         const p = document.createElement("p");
@@ -548,7 +554,8 @@ function openMealIdeasSheet() {
             }
         } catch (error) {
             if (status)
-                status.textContent = error.message || "Could not generate ideas.";
+                status.textContent =
+                    error.message || "Could not generate ideas.";
         } finally {
             if (btn) btn.disabled = false;
         }
@@ -580,7 +587,9 @@ export async function renderPantryView(ctx) {
             ([val, label]) =>
                 `<button type="button" class="trends-pill${pantryState.location === val ? " is-on" : ""}" data-pantry-location="${val}" aria-pressed="${pantryState.location === val}">${label}</button>`,
         )
-        .join("")}</div></section><section id="review" class="panel spacer-top" hidden></section><section class="panel spacer-top"><div class="panel-title"><h3>On hand</h3><span id="pantry-item-count"></span></div><p id="pantry-lowstock" class="tiny" hidden></p><div id="inventory" class="item-accordion-list"></div><div id="pantry-empty" class="empty-state" hidden><div><h3>Nothing on hand</h3><p>Add an item or scan your pantry or receipt.</p></div></div></section></div>`;
+        .join(
+            "",
+        )}</div></section><section id="review" class="panel spacer-top" hidden></section><section class="panel spacer-top"><div class="panel-title"><h3>On hand</h3><span id="pantry-item-count"></span></div><p id="pantry-lowstock" class="tiny" hidden></p><div id="inventory" class="item-accordion-list"></div><div id="pantry-empty" class="empty-state" hidden><div><h3>Nothing on hand</h3><p>Add an item or scan your pantry or receipt.</p></div></div></section></div>`;
 
     document
         .getElementById("pantry-open-add")

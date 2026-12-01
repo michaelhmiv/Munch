@@ -6951,9 +6951,7 @@ function openSheet({
 }) {
     window.clearTimeout(dialogCloseTimer);
     dialog.classList.remove("is-closing");
-    const subHtml = subtitle
-        ? `<p class="sheet-head-sub">${subtitle}</p>`
-        : "";
+    const subHtml = subtitle ? `<p class="sheet-head-sub">${subtitle}</p>` : "";
     const footerHtml = footer
         ? `<div class="sheet-footer">${footer}</div>`
         : "";
@@ -10328,8 +10326,7 @@ function rescaleMealSheetItemForm(form, rawQty) {
         if (input.dataset.userEdited === "true") return;
         const base = Number(input.dataset.base);
         if (!Number.isFinite(base) || input.dataset.base === "") return;
-        const scaled =
-            Math.round(base * factor * 10) / 10;
+        const scaled = Math.round(base * factor * 10) / 10;
         input.value = String(scaled);
     });
 }

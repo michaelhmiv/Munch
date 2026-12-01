@@ -874,7 +874,8 @@ async function hydrateGoalGuidanceReview(ctx) {
         }
     } catch {
         const panel = ctx.content.querySelector("#goal-guidance-review");
-        if (panel) panel.innerHTML = `<p class="tiny">Goal review unavailable.</p>`;
+        if (panel)
+            panel.innerHTML = `<p class="tiny">Goal review unavailable.</p>`;
     }
 }
 

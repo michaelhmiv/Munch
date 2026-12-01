@@ -108,7 +108,9 @@ describe("Unified Meal Sheet (Phase 1)", () => {
         expect(lastSheet!.body).toContain("Jasmine rice");
         expect(lastSheet!.body).not.toContain("data-meal-sheet-item-form");
         expect(lastSheet!.body).not.toContain("meal-sheet-food-search");
-        expect(lastSheet!.footer).toContain('data-action="meal-sheet-open-add"');
+        expect(lastSheet!.footer).toContain(
+            'data-action="meal-sheet-open-add"',
+        );
 
         // Tap item 1: only item 1's edit drawer renders
         state.expandedItemId = "i1";

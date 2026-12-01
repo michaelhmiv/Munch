@@ -116,9 +116,7 @@ export const BOTTOM_NAV_ICONS = {
     today: lineIcon(
         '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     ),
-    progress: lineIcon(
-        '<path d="M3 17l6-6 4 4 8-8"/><path d="M16 7h5v5"/>',
-    ),
+    progress: lineIcon('<path d="M3 17l6-6 4 4 8-8"/><path d="M16 7h5v5"/>'),
     kitchen: lineIcon(
         '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
     ),

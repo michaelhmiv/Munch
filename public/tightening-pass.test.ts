@@ -80,7 +80,9 @@ describe("Today hierarchy", () => {
         expect(render).not.toContain("Hydration entries");
         expect(render).not.toContain("Weight entries");
         // Planned today rides at the foot of the Meals panel; pending drafts sit above Meals.
-        expect(render).toContain("${draftsStrip}${mealsPanel}${plannedTodayBlock}");
+        expect(render).toContain(
+            "${draftsStrip}${mealsPanel}${plannedTodayBlock}",
+        );
         // The summary cards live in the Daily details panel.
         const detailsAt = render.indexOf("const dailyDetailsPanel");
         const waterAt = render.indexOf('metricCard("Water"');
