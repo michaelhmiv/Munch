@@ -537,11 +537,11 @@ dialog .auth-card {
 .meal-composer-search,
 .meal-composer-item {
     display: grid;
-    gap: 10px;
+    gap: 8px;
     border: 1px solid var(--ink-100);
     border-radius: 14px;
     background: var(--surface-muted);
-    padding: 12px;
+    padding: 10px 12px;
 }
 
 .meal-composer-search {
@@ -8822,7 +8822,7 @@ dialog .auth-card.sheet-card {
 
 .sheet-head {
     flex: 0 0 auto;
-    padding: 16px 18px 12px;
+    padding: 12px 16px 9px;
     border-bottom: 1px solid #d8cdb6;
     background: #fffdf8;
 }
@@ -8865,7 +8865,7 @@ dialog .auth-card.sheet-card {
     flex: 1 1 auto;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 14px 18px 18px;
+    padding: 10px 14px 12px;
     background: #fffdf8;
 }
 
@@ -8875,7 +8875,7 @@ dialog .auth-card.sheet-card {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 12px 18px;
+    padding: 10px 14px;
     border-top: 1px solid #d8cdb6;
     background: #fffdf8;
 }
@@ -9024,11 +9024,11 @@ dialog .auth-card.sheet-card {
     background: #f6f1e7;
     border: 1px solid #d8cdb6;
     border-radius: 10px;
-    padding: 12px;
-    margin: 2px 0 12px;
+    padding: 10px 12px;
+    margin: 2px 0 8px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 7px;
 }
 
 .item-edit-drawer input,
@@ -9037,10 +9037,45 @@ dialog .auth-card.sheet-card {
     background: #fffdf8;
 }
 
+/* Condensing pass (2026-12-01, owner ruling): drawer fields ride the
+   label beside the control on one line — the stacked label block made
+   every field row ~57px for a 31px input. Drawn control height is
+   unchanged; only the label moves inline. */
+.item-edit-drawer .field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.item-edit-drawer .field > span {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.item-edit-drawer .field input,
+.item-edit-drawer .field select,
+.item-edit-drawer .field textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.item-edit-drawer .item-edit-grid-4 .field {
+    gap: 5px;
+}
+
+.item-edit-drawer .item-edit-grid-4 .field > span {
+    font-size: 0.72rem;
+}
+
+.item-edit-drawer .spacer-top {
+    margin-top: 8px;
+}
+
 .item-edit-grid-2 {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
 }
 
 .item-edit-grid-4 {
@@ -9059,7 +9094,7 @@ dialog .auth-card.sheet-card {
 
 .item-edit-more {
     border-top: 1px solid #d8cdb6;
-    padding-top: 8px;
+    padding-top: 6px;
 }
 
 .item-edit-more > summary {
@@ -9077,7 +9112,38 @@ dialog .auth-card.sheet-card {
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding-top: 4px;
+    padding-top: 2px;
+}
+
+/* Pantry editor sheets (item edit + manual add) ride the same compact
+   field rhythm as the meal-sheet drawer: labels beside controls and a
+   tighter form stack than the auth-page .auth-form default. */
+#pantry-item-edit-form,
+#manual-add {
+    gap: 10px;
+    margin-top: 6px;
+}
+
+#pantry-item-edit-form .field,
+#manual-add .field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#pantry-item-edit-form .field > span,
+#manual-add .field > span {
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+#pantry-item-edit-form .field input,
+#pantry-item-edit-form .field select,
+#manual-add .field input,
+#manual-add .field select {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .item-edit-actions .item-remove-trigger {
@@ -9325,15 +9391,15 @@ dialog .auth-card.sheet-card {
     }
 
     .sheet-head {
-        padding: 14px 14px 10px;
+        padding: 10px 12px 8px;
     }
 
     .sheet-body {
-        padding: 12px 14px 16px;
+        padding: 9px 12px 12px;
     }
 
     .sheet-footer {
-        padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+        padding: 9px 12px calc(9px + env(safe-area-inset-bottom, 0px));
     }
 
     .item-edit-grid-4 {
