@@ -8,10 +8,10 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 //    whole-recipe totals, and labels the submit with the entered
 //    portion ("Log 1 cup", "Log 1/4 of the recipe");
 //  - logging 1 cup of a 12-cup / 12-serving recipe lands a Today
-//    card that keeps the entered amount ("1 cup · 1/12 of the
-//    recipe"), shows the top three ingredients by calorie
-//    contribution (NOT recipe order), and counts "+ 4 more" from
-//    the real ingredient count;
+//    card whose preview line keeps the entered amount ("1 cup ·
+//    1/12 of recipe", the share as a US fraction), and the Meal
+//    Sheet behind the card lists every ingredient scaled to the
+//    share, volume quantities written as US fractions;
 //  - Adjust corrects the yield in place (10 cups), the picker
 //    re-opens in the remembered Amount mode, a new 1-cup log reads
 //    1/10 — and the earlier card still reads 1/12 (snapshots never
@@ -218,19 +218,43 @@ test("recipe unit logging: picker, amount log, card order, yield adjust", async 
     await page.goto("/app");
     const mealCard = page.locator(".meal-card", { hasText: recipeName });
     await expect(mealCard).toHaveCount(1);
-    await expect(mealCard.locator(".meal-portion-line")).toHaveText(
-        "1 cup · 1/12 of the recipe",
-    );
-    const rows = mealCard.locator(".food-row");
-    await expect(rows).toHaveCount(4); // top 3 + the "+ N more" row
-    await expect(rows.nth(0)).toContainText(`E2E elbow macaroni ${stamp}`);
-    await expect(rows.nth(1)).toContainText(`E2E sharp cheddar ${stamp}`);
-    await expect(rows.nth(2)).toContainText(`E2E smoked gouda ${stamp}`);
-    await expect(rows.nth(3)).toContainText(
-        "+ 4 more ingredients, each scaled to 1/12",
+    // PR #365: the compact card carries the entered portion in its
+    // preview line — amount plus the share as a US fraction.
+    await expect(mealCard.locator(".meal-summary-items")).toHaveText(
+        "1 cup · 1/12 of recipe",
     );
     await page.screenshot({
         path: testInfo.outputPath("logged-card-390.png"),
+    });
+
+    // The full ingredient list lives in the Meal Sheet now: every
+    // ingredient in recipe order, nutrients scaled to the 1/12
+    // share (macaroni 1,619.32 → 135 kcal, the cheeses 1,336.96 →
+    // 111 kcal), and volume quantities written as US fractions —
+    // flour 4 tbsp × 1/12 reads "1/3 tbsp", milk 3 cups × 1/12
+    // reads "1/4 cup" (PR #305 grammar, via the stored portion
+    // labels the sheet renders).
+    await mealCard.locator(".meal-summary-card").click();
+    const sheet = page.locator("#app-dialog");
+    const sheetRows = sheet.locator(".item-accordion-entry");
+    await expect(sheetRows).toHaveCount(7);
+    await expect(sheetRows.nth(4)).toContainText(`E2E elbow macaroni ${stamp}`);
+    await expect(sheetRows.nth(4).locator(".item-row-kcal")).toHaveText(
+        "135 kcal",
+    );
+    await expect(sheetRows.nth(5)).toContainText(`E2E sharp cheddar ${stamp}`);
+    await expect(sheetRows.nth(5).locator(".item-row-kcal")).toHaveText(
+        "111 kcal",
+    );
+    await expect(sheetRows.nth(6)).toContainText(`E2E smoked gouda ${stamp}`);
+    await expect(sheetRows.nth(0).locator(".item-row-sub")).toContainText(
+        "1/3 tbsp",
+    );
+    await expect(sheetRows.nth(1).locator(".item-row-sub")).toContainText(
+        "1/4 cup",
+    );
+    await page.screenshot({
+        path: testInfo.outputPath("logged-sheet-390.png"),
     });
 
     // ---- Adjust the yield to 10 cups; the picker remembers Amount.
@@ -259,13 +283,13 @@ test("recipe unit logging: picker, amount log, card order, yield adjust", async 
     const cards = page.locator(".meal-card", { hasText: recipeName });
     await expect(cards).toHaveCount(2);
     await expect(
-        cards.locator(".meal-portion-line", {
-            hasText: "1 cup · 1/10 of the recipe",
+        cards.locator(".meal-summary-items", {
+            hasText: "1 cup · 1/10 of recipe",
         }),
     ).toHaveCount(1);
     await expect(
-        cards.locator(".meal-portion-line", {
-            hasText: "1 cup · 1/12 of the recipe",
+        cards.locator(".meal-summary-items", {
+            hasText: "1 cup · 1/12 of recipe",
         }),
     ).toHaveCount(1);
 });

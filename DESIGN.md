@@ -160,6 +160,36 @@ user taps** — the red dot on the Groceries tab, the `!` badge by the title
 (danger ink, 23px badge in a 44px hit area). **Never a banner.** The
 rundown lives behind the tap, in a dialog, as rows of data.
 
+### Layout primitives (amended 2026-11-29)
+
+To eliminate marathon vertical scrolling and scattered navigation without
+leaving the authority palette or Direction C grammar, four shared layout
+primitives govern hubs and complex sheets:
+
+1. **Segmented hub bar (`.hub-tabs` / `.hub-tab`):** Full-width segmented
+   strip on paper (`1px` rule `#8a7c63` border, `10px` radius, hairline
+   `#d8cdb6` segment dividers, panel `#fffdf8` container). The active
+   segment fills with green-tint `#eef4ea`, green `#176b3a` ink, `600`
+   weight; inactive segments are transparent with ink `#2b2620`. Each
+   segment delivers a ≥44px tap area.
+2. **Sheet frame (`.sheet-frame` / `.sheet-head` / `.sheet-body` / `.sheet-footer`):**
+   Structured dialog shell inside `dialog .auth-card` (`#fffdf8` panel
+   material, flex-column, `max-height: 88dvh`). The header (title,
+   utilities, optional `.sheet-tabs`) and optional footer stay pinned;
+   only `.sheet-body` scrolls vertically.
+3. **Sheet sub-tabs (`.sheet-tabs` / `.sheet-tab`):** Underline tab bar
+   inside `.sheet-head` separating distinct tasks inside one workflow
+   (e.g. `Find foods | Selected`, `Search | Manual`, `Timeline | Dishes | Result`).
+   Active tab carries a `2px` green `#176b3a` bottom rule and green ink;
+   hit height ≥44px.
+4. **Tap-to-edit row & inline drawer (`.item-row-toggle` / `.item-edit-drawer`):**
+   Lists of editable items render as compact, scannable rows with zero
+   open inputs by default. Tapping a row opens `.item-edit-drawer` — a
+   paper `#f6f1e7` inset well inside the `#fffdf8` panel dialog (per
+   Surface Rule 3) — for **only one item at a time**, keeping primary
+   edits (quantity/portion/macros) up front and secondary/micro fields
+   behind a collapsible `<details>` toggle.
+
 ### Retired values — do not use
 
 | Value     | What it was                              | Evidence                                                                                                                                            |

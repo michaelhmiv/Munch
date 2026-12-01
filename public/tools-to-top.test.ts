@@ -175,21 +175,12 @@ test("Today: renderToday wires the head actions into the Water and Weight cards"
     expect(today).toContain(
         'headAction: { action: "add-weight", label: "Add weight" }',
     );
-    // Both belong to the Daily-details summary grid, which renders
-    // ahead of the entries lists the buttons used to sit under.
-    expect(today.indexOf('headAction: { action: "add-water"')).toBeLessThan(
-        today.indexOf("Hydration entries"),
-    );
-    expect(today.indexOf('headAction: { action: "add-weight"')).toBeLessThan(
-        today.indexOf("Weight entries"),
-    );
-    // The aside's duplicate full-size pair is retired: with the head
-    // buttons in place it was a second visible control with the same
-    // name and action (the mobile e2e journeys resolve "Add water"
-    // by role, and duplicate visible matches break them). The
-    // in-detail copies stay — they live in waterMetricDetail /
-    // weightMetricDetail, outside this chunk, inside the hidden
-    // decomposition.
+    // Both belong to the Daily-details summary grid, which is now the
+    // single home for Water & Weight on Today (duplicate bottom
+    // Hydration/Weight entry panels were retired in the 2026-11-29
+    // declutter pass; inline Edit/Delete now live inside Daily details).
+    expect(today).not.toContain("Hydration entries");
+    expect(today).not.toContain("Weight entries");
     expect(today).not.toContain(">Add water</button>");
     expect(today).not.toContain(">Add weight</button>");
 });

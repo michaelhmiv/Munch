@@ -4,7 +4,7 @@ async function source(path: string): Promise<string> {
     return Bun.file(path).text();
 }
 
-test("web diary meal cards keep their own description and inline provenance (UX fix wave F3)", async () => {
+test("web diary meal cards are compact summary cards; provenance lives in the Meal Sheet (PR #365)", async () => {
     const [html, css, appJs] = await Promise.all([
         source("./public/app.html"),
         source("./public/app-overrides.css"),
@@ -19,16 +19,37 @@ test("web diary meal cards keep their own description and inline provenance (UX 
     expect(html).not.toContain('summary.textContent = "Source & estimate"');
     expect(html).not.toContain("heading.textContent = `${rows.length} food");
     expect(css).not.toContain(".meal-card.is-structured");
-    // The canonical card renders the meal's own description as its
-    // heading and each item's source badge inline. (Photo-flow P5:
-    // the heading goes through mealDisplayName, which returns the
-    // meal's own description verbatim unless it is the photo
-    // placeholder, in which case the meal is named from its items.)
-    expect(appJs).toContain("<h4>${escapeHtml(mealDisplayName(meal))}</h4>");
+    // PR #365 (owner-approved 2026-12-01) supersedes the F3 card law:
+    // the Today card is a compact summary card — the whole card is one
+    // button opening the Meal Sheet, carrying only the meal's name,
+    // time, kcal/macros and a one-line items preview. Per-item
+    // description detail and provenance moved into the Meal Sheet.
+    const cardStart = appJs.indexOf("function mealCard(meal)");
+    expect(cardStart).toBeGreaterThan(-1);
+    const card = appJs.slice(cardStart, appJs.indexOf("\n}\n", cardStart));
+    expect(card).toContain('class="meal-card meal-card-compact"');
+    expect(card).toContain('class="meal-summary-card"');
+    expect(card).toContain('data-action="view-meal-details"');
+    // The card is still named by the meal's own description
+    // (mealDisplayName returns it verbatim unless it is the photo
+    // placeholder, in which case the meal is named from its items).
+    expect(card).toContain(
+        '<span class="meal-summary-name">${escapeHtml(mealDisplayName(meal))}</span>',
+    );
+    expect(card).toContain('class="meal-summary-kcal"');
+    expect(card).toContain("formatTime(meal.logged_at)");
+    expect(card).toContain('class="meal-summary-items"');
+    // No per-item provenance on the card surface anymore.
+    expect(card).not.toContain("demo-source-row");
+    expect(card).not.toContain("sourceBadge");
+    // The naming rule itself is unchanged.
     expect(appJs).toContain(
         "if (description && description !== PHOTO_PLACEHOLDER_DESCRIPTION)",
     );
-    expect(appJs).toContain('class="demo-source-row"');
+    // Provenance now lives on the Meal Sheet item row's sub-line.
+    expect(appJs).toContain(
+        '<span class="item-row-sub">${escapeHtml(portionText)} · ${escapeHtml(mealSheetSourceLabel(item))}</span>',
+    );
     expect(css).toContain(".food-audit");
     expect(css).toContain(".settings-index-card");
 });

@@ -107,7 +107,16 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
     page,
 }) => {
     test.setTimeout(240_000);
-    await page.setViewportSize({ width: 390, height: 844 });
+    // No 390px resize in this spec: it runs at the Pixel 7
+    // project's native size. Resizing an isMobile context leaves
+    // Chromium's layout viewport at 413x892 while the visual
+    // viewport is 390x844, and in that split state the duplicate
+    // form's submit button — the form's last row, at the dialog's
+    // bottom edge — can never be hit: Playwright's scroll-into-
+    // view oscillates and the click point keeps landing on the
+    // form or its meal_type select (bisected locally; the same
+    // corruption hung the bottom-bar tap in today-navigation).
+    // Every assertion below is size-agnostic.
     await signIn(page);
 
     const today = new Date().toISOString().slice(0, 10);
@@ -174,10 +183,37 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
         await expect(card).toBeVisible();
         const dialog = page.locator("#app-dialog");
 
+        // PR #365: Duplicate lives in the Meal Sheet's meta bar —
+        // open the sheet from the compact card first, then the
+        // sheet's Duplicate swaps in the duplicate form.
+        const openDuplicateForm = async () => {
+            await card.locator(".meal-summary-card").click();
+            await expect(dialog).toBeVisible();
+            await dialog.locator('[data-action="duplicate-meal"]').click();
+            await expect(dialog.locator('[name="target_date"]')).toBeVisible();
+        };
+
+        // The confirmation toast names its target day
+        // ("Duplicated to Wednesday, December 2."). Scope each
+        // copy's toast assertion to its own day: the previous
+        // copy's toast can still be on screen when the next one
+        // lands, and the unscoped locator then resolves to two
+        // toasts (strict-mode violation).
+        const duplicatedToast = (date: string) => {
+            const label = new Intl.DateTimeFormat("en-US", {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+                timeZone: "UTC",
+            }).format(new Date(`${date}T12:00:00.000Z`));
+            return page.locator(".toast", {
+                hasText: `Duplicated to ${label}`,
+            });
+        };
+
         // --- Copy 1: Tomorrow quick-pick (the default), slot changed
         // from dinner to lunch.
-        await card.locator('button[data-action="duplicate-meal"]').click();
-        await expect(dialog).toBeVisible();
+        await openDuplicateForm();
         await expect(dialog.locator('[name="target_date"]')).toHaveValue(
             tomorrow,
         );
@@ -186,9 +222,8 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
         );
         await dialog.locator('[name="meal_type"]').selectOption("lunch");
         await dialog.getByRole("button", { name: "Duplicate meal" }).click();
-        await expect(
-            page.locator(".toast", { hasText: "Duplicated to" }),
-        ).toBeVisible();
+        await expect(duplicatedToast(tomorrow)).toBeVisible();
+        await expect(dialog).toBeHidden();
 
         const copySummary = await findMealOnDate(page, tomorrow, description);
         createdIds.push(copySummary.id);
@@ -199,8 +234,7 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
         expect(copy.calories).toBe(originalBefore.calories);
 
         // --- Copy 2: a picked past date, slot left at the original's.
-        await card.locator('button[data-action="duplicate-meal"]').click();
-        await expect(dialog).toBeVisible();
+        await openDuplicateForm();
         await dialog.locator('[name="target_date"]').fill(pastDate);
         // A hand-picked date that is neither quick-pick leaves both
         // quick-picks unselected — the highlight never claims a day the
@@ -212,9 +246,8 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
             "dinner",
         );
         await dialog.getByRole("button", { name: "Duplicate meal" }).click();
-        await expect(
-            page.locator(".toast", { hasText: "Duplicated to" }),
-        ).toBeVisible();
+        await expect(duplicatedToast(pastDate)).toBeVisible();
+        await expect(dialog).toBeHidden();
 
         const pastSummary = await findMealOnDate(page, pastDate, description);
         createdIds.push(pastSummary.id);

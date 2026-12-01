@@ -106,14 +106,14 @@ describe("bottom-bar metric parity (addendum rule 1)", () => {
         expect(anchor).toContain("color: #5d5344;");
     });
 
-    test("shell stylesheet fallback columns match the six-destination model", () => {
+    test("shell stylesheet fallback columns match the five-destination model", () => {
         const nav = ruleBody(
             overrides,
             ".mobile-bottom-nav {",
             "(3b) Bottom nav",
         );
         expect(nav).toContain(
-            "grid-template-columns: repeat(6, minmax(0, 1fr));",
+            "grid-template-columns: repeat(5, minmax(0, 1fr));",
         );
     });
 });
@@ -188,12 +188,10 @@ describe("transitions (addendum rule 3)", () => {
         const bare = appJs.match(/dialog\.close\(\)/g) || [];
         expect(bare.length).toBe(2);
         expect(appJs).toContain('dialog.addEventListener("cancel"');
-        // openDialog cancels a pending deferred close (close-then-
-        // reopen flows must not lose the replacement dialog to the
-        // timer): the clear appears in both openDialog and the
-        // helper's immediate path.
+        // openDialog, openSheet, and closeAppDialog's immediate path each
+        // cancel any pending deferred close timer.
         const clears =
             appJs.match(/window\.clearTimeout\(dialogCloseTimer\)/g) || [];
-        expect(clears.length).toBe(2);
+        expect(clears.length).toBe(3);
     });
 });

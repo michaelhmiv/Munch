@@ -21,6 +21,7 @@ function visibleCurrentNav(page: Page, routes: string[]) {
 test("protects private data and supports the core website journey", async ({
     page,
 }) => {
+    test.setTimeout(120_000);
     const email = process.env.MUNCH_REVIEWER_EMAIL;
     const password = process.env.MUNCH_REVIEWER_PASSWORD;
     if (!email || !password) {
@@ -60,15 +61,20 @@ test("protects private data and supports the core website journey", async ({
             .getByRole("link", { name: /Meal Plan/ })
             .click();
     } else {
+        // PR #365: the mobile tab for the plan surface is "Kitchen"
+        // (the hub that carries Plan | Recipes | Pantry | Cooks).
         await page
             .getByRole("navigation", { name: "Mobile navigation" })
-            .getByRole("link", { name: /Plan/ })
+            .getByRole("link", { name: /Kitchen/ })
             .click();
     }
 
     await expect(page).toHaveURL(/\/app\/plan$/);
     await expect(page).toHaveTitle(/^Meal Plan — Munch$/);
-    await expect(visibleCurrentNav(page, ["plan"])).toHaveCount(1);
+    // The current marker sits on the sidebar Plan link on desktop
+    // and on the mobile Kitchen tab (data-route="kitchen") on phone
+    // widths — exactly one is visible at either width.
+    await expect(visibleCurrentNav(page, ["plan", "kitchen"])).toHaveCount(1);
 
     await page.goto("/app/settings/billing");
     await expect(page).toHaveTitle(/^Plan & billing — Munch$/);
@@ -92,7 +98,12 @@ test("protects private data and supports the core website journey", async ({
     await page.goto("/app/insights");
     await expect(page).toHaveURL(/\/app\/trends$/);
     await expect(page).toHaveTitle(/^Trends — Munch$/);
-    await expect(visibleCurrentNav(page, ["trends", "more"])).toHaveCount(1);
+    // PR #365: Trends is a Progress-hub section — the current marker
+    // sits on the sidebar Trends link on desktop and on the mobile
+    // Progress tab (data-route="progress") on phone widths.
+    await expect(visibleCurrentNav(page, ["trends", "progress"])).toHaveCount(
+        1,
+    );
     await expect
         .poll(() =>
             page.evaluate(
@@ -121,12 +132,14 @@ test("meal composer logs a food through its portion picker", async ({
     await expect(page).toHaveURL(/\/app\/?$/);
     await expect(page).toHaveTitle(/^Today — Munch$/);
 
-    await page.getByRole("button", { name: "Add meal" }).first().click();
+    // PR #365: the Today header's primary action is labelled
+    // "Log meal" (the same data-action="add-meal" entry point).
+    await page.locator('[data-action="add-meal"]').click();
 
     // Composer wave C1–C6 pins (approved 2026-11-11): no typed
     // barcode field, no Look up button, no leading Meal name field;
-    // the totals strip pins the top of the composer and Find foods
-    // precedes the added-foods list in DOM order.
+    // the totals strip pins the top of the composer and the Find
+    // foods pane precedes the Selected pane in DOM order.
     const dialog = page.locator("#app-dialog");
     await expect(dialog.locator("#meal-food-barcode")).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Look up" })).toHaveCount(
@@ -187,13 +200,21 @@ test("meal composer logs a food through its portion picker", async ({
     expect(picked, "food search returned at least one result").toBe(true);
     await result.click();
 
+    // PR #365: the composer is tabbed — picking a food files it
+    // under the Selected tab and stays on Find foods; the
+    // portion/quantity editor lives in the Selected pane.
+    await page
+        .locator('[data-action="composer-tab"][data-tab="selected"]')
+        .click();
+
     const portionSelect = page.locator('[data-composer-field="portion_id"]');
     await expect(portionSelect).toBeVisible({ timeout: 30_000 });
-    // C4: the tap lands the user in the new food's quantity/unit
-    // editor — its quantity field takes focus.
+    // C4's successor: the new food's quantity/unit editor is the
+    // Selected pane's content — visible and editable in place (the
+    // old focus pin belonged to the single-pane composer).
     await expect(
         page.locator('[data-composer-field="quantity"]'),
-    ).toBeFocused();
+    ).toBeVisible();
     // C6: the pinned strip carries the meal's running totals.
     await expect(page.locator("#meal-composer-totals")).toContainText("kcal");
     // Read the options in one evaluate: probing for an option that

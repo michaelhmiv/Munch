@@ -208,13 +208,10 @@ test("wiring: add-water opens the new dialog; the form branch converts before po
     expect(submitBlock).toContain('api("/api/app/water", {');
 });
 
-test("patches layer no longer shadows add-water (app.js owns the dialog)", () => {
-    // Same removal pattern as duplicate-meal (491c37d): the capture-
-    // phase stub showed the old ml-only form and starved app.js.
+test("patches layer no longer shadows add-water or edit-meal (app.js owns both)", () => {
     expect(patchesSource).not.toContain('"add-water"');
     expect(patchesSource).not.toContain('id="water-form"');
-    // The neighboring intercepts are untouched.
-    expect(patchesSource).toContain('"edit-meal"');
+    expect(patchesSource).not.toContain('"edit-meal"');
     expect(patchesSource).toContain('"add-weight"');
 });
 

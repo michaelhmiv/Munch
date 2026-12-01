@@ -3,11 +3,13 @@ import { expect, test, type Page } from "@playwright/test";
 // Goals intake (goals intake brief) on the real server with the
 // provisioned reviewer account. ONE sign-in drives the whole journey
 // (the suite shares a sign-in rate-limit budget): the More page
-// carries the Your goals card even with every feature module off
-// (the intake is core context, never a toggle), the form saves the
-// stated goal + answers through the real API, a reload shows them
-// persisted, and clearing them back to "No answer" / blank persists
-// as unset — the intake is skippable end to end.
+// carries the Goals & Preferences card even with every feature
+// module off (the intake is core context, never a toggle), the
+// hub's My Goal form saves the stated goal + answers through the
+// real API, allergies/dislikes save from the Food & Cooking tab
+// (PR #365 split), a reload shows them persisted, and clearing
+// them back to "No answer" / blank persists as unset — the intake
+// is skippable end to end.
 
 const ALL_ON = {
     plan: true,
@@ -99,6 +101,9 @@ test("goals intake: More card is core, answers persist, clearing persists as uns
 
         await page.locator('a.more-card[href="/app/goals"]').click();
         await expect(page).toHaveURL(/\/app\/goals$/);
+        // PR #365: /app/goals is a three-tab hub (Targets / My Goal
+        // / Food & Cooking). The intake form lives on My Goal.
+        await page.locator('.hub-tab[href="/app/goals?tab=goal"]').click();
         const form = page.locator("#goals-intake-form");
         await expect(form).toBeVisible();
 
@@ -108,14 +113,27 @@ test("goals intake: More card is core, answers persist, clearing persists as uns
         await form.getByText("30–60 min", { exact: true }).click();
         await form.getByText("A mix", { exact: true }).click();
         await form.getByText("Dinner", { exact: true }).click();
-        await form
-            .locator('input[name="never_suggest"]')
-            .fill("cilantro, protein shakes");
-        await form
-            .locator('input[name="allergies"]')
-            .fill("peanuts, shellfish");
         await form.getByRole("button", { name: "Save" }).click();
         await expect(form.locator(".settings-save-status")).toHaveText("Saved");
+
+        // Allergies and disliked foods are edited on the Food &
+        // Cooking tab now; saving there syncs them into the same
+        // intake record (never_suggest = disliked foods).
+        await page
+            .locator('.hub-tab[href="/app/goals?tab=preferences"]')
+            .click();
+        const prefsForm = page.locator("#unified-food-preferences-form");
+        await expect(prefsForm).toBeVisible();
+        await prefsForm
+            .locator('input[name="disliked_ingredients"]')
+            .fill("cilantro, protein shakes");
+        await prefsForm
+            .locator('input[name="allergies"]')
+            .fill("peanuts, shellfish");
+        await prefsForm.locator('button[type="submit"]').click();
+        await expect(page.locator("#toast-region")).toContainText(
+            "Food & cooking preferences saved.",
+        );
 
         // The API round-trip carries exactly what the form sent.
         expect(await getIntake(page)).toEqual({
@@ -129,6 +147,7 @@ test("goals intake: More card is core, answers persist, clearing persists as uns
 
         // A fresh page load renders the persisted answers.
         await page.goto("/app/goals");
+        await page.locator('.hub-tab[href="/app/goals?tab=goal"]').click();
         await expect(
             page.locator('#goals-intake-form textarea[name="stated_goal"]'),
         ).toHaveValue("Lower my fat intake at dinner");
@@ -138,22 +157,39 @@ test("goals intake: More card is core, answers persist, clearing persists as uns
         await expect(
             page.locator('input[name="hardest_meal"][value="dinner"]'),
         ).toBeChecked();
+        await page
+            .locator('.hub-tab[href="/app/goals?tab=preferences"]')
+            .click();
         await expect(
-            page.locator('#goals-intake-form input[name="allergies"]'),
+            page.locator(
+                '#unified-food-preferences-form input[name="allergies"]',
+            ),
         ).toHaveValue("peanuts, shellfish");
 
         // Clearing is a first-class state: No answer + blank fields
-        // save back to fully unset.
+        // save back to fully unset — goal fields on My Goal, the
+        // allergy/dislike lists on Food & Cooking.
+        await page.locator('.hub-tab[href="/app/goals?tab=goal"]').click();
         const clearedForm = page.locator("#goals-intake-form");
         await clearedForm.locator('textarea[name="stated_goal"]').fill("");
         await clearedForm
             .locator('input[name="activity_band"][value=""]')
             .check({ force: true });
-        await clearedForm.locator('input[name="never_suggest"]').fill("");
-        await clearedForm.locator('input[name="allergies"]').fill("");
         await clearedForm.getByRole("button", { name: "Save" }).click();
         await expect(clearedForm.locator(".settings-save-status")).toHaveText(
             "Saved",
+        );
+        await page
+            .locator('.hub-tab[href="/app/goals?tab=preferences"]')
+            .click();
+        const clearedPrefs = page.locator("#unified-food-preferences-form");
+        await clearedPrefs
+            .locator('input[name="disliked_ingredients"]')
+            .fill("");
+        await clearedPrefs.locator('input[name="allergies"]').fill("");
+        await clearedPrefs.locator('button[type="submit"]').click();
+        await expect(page.locator("#toast-region")).toContainText(
+            "Food & cooking preferences saved.",
         );
         const cleared = await getIntake(page);
         expect(cleared.stated_goal).toBeNull();

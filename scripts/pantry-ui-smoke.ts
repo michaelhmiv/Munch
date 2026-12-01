@@ -268,14 +268,13 @@ if (
         "AI meal-idea strings must be rendered with safe text nodes",
     );
 }
-const pantryLinks = appHtml.match(/href="\/app\/pantry"/g) ?? [];
-if (pantryLinks.length < 2) {
-    throw new Error(
-        "Pantry is not discoverable from both desktop and mobile app navigation",
-    );
+if (!appHtml.includes('href="/app/pantry"')) {
+    throw new Error("Pantry is not discoverable from app navigation");
 }
-if (!appStyles.includes("grid-template-columns: repeat(6, 1fr)")) {
-    throw new Error("Mobile app navigation was not sized for the Pantry entry");
+if (!appStyles.includes("grid-template-columns: repeat(5, 1fr)")) {
+    throw new Error(
+        "Mobile app navigation was not sized for the 5-tab architecture",
+    );
 }
 // The disclosure phrases are prose: HTML line wrapping (Prettier) may split
 // them across lines, so match prose phrases against whitespace-collapsed

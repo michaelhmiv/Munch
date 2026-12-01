@@ -197,7 +197,7 @@ function settingsIndex(data) {
         [
             "/app/settings/profile",
             "Profile & preferences",
-            "Timezone, units, assistant display and tracking preferences",
+            "Timezone, units, and display",
             "Profile",
         ],
         [
@@ -207,10 +207,10 @@ function settingsIndex(data) {
             "Features",
         ],
         [
-            "/app/settings/goals",
-            "Nutrition targets",
-            "Calories, macros, water and optional targets",
-            "Targets",
+            "/app/goals?tab=targets",
+            "Goals & Preferences",
+            "Nutrition targets, personal goal, and food preferences",
+            "Goals",
         ],
         [
             "/app/settings/billing",
@@ -233,14 +233,14 @@ function settingsIndex(data) {
         [
             "/app/settings/account",
             "Account",
-            "Sign-in methods, sign out or delete account · Signed in as " +
+            "Sign-in methods, sign out or delete · " +
                 (data.user?.email || "your Munch account"),
             "Account",
         ],
     ];
     return settingsShell(
         "settings",
-        `${sectionHeading("Settings", "Your Munch settings", "Everything related to your account has one clear home. Household management lives in the Household workspace.")}<div class="settings-index-grid">${cards
+        `${sectionHeading("Settings", "Settings", "")}<div class="settings-index-grid">${cards
             .map(
                 ([href, title, description, label]) =>
                     `<a class="settings-index-card" href="${href}"><span class="settings-card-label">${esc(label)}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><span class="settings-chevron" aria-hidden="true">›</span></a>`,
@@ -343,6 +343,20 @@ function targetTile(name, label, value, unit, options = {}) {
     return `<label class="target-tile"><span class="target-tile-label">${esc(label)}</span><span class="target-tile-value"><input name="${esc(name)}" type="number" min="0" step="${esc(step)}" value="${value == null ? "" : esc(value)}" inputmode="decimal" aria-label="${esc(label)}"><small>${esc(unit)}</small></span></label>`;
 }
 
+function goalsHubTabsMarkup(activeTab) {
+    const tabs = [
+        ["targets", "/app/goals?tab=targets", "Targets"],
+        ["goal", "/app/goals?tab=goal", "My Goal"],
+        ["preferences", "/app/goals?tab=preferences", "Food & Cooking"],
+    ];
+    return `<nav class="hub-tabs" aria-label="Goals and preferences sections">${tabs
+        .map(([key, href, label]) => {
+            const active = key === activeTab;
+            return `<a class="hub-tab${active ? " is-active" : ""}" href="${href}"${active ? ' aria-current="page"' : ""}>${esc(label)}</a>`;
+        })
+        .join("")}</nav>`;
+}
+
 function goalsPage(data) {
     const goals = data.goals || {};
     const unit = displayWeightUnit(data.profile?.preferred_weight_unit);
@@ -352,22 +366,24 @@ function goalsPage(data) {
             : weightFromGrams(Number(goals.target_weight_g), unit)
                   .toFixed(1)
                   .replace(/\.0$/, "");
-    return settingsShell(
-        "settings-goals",
-        `${sectionHeading("Nutrition", "Nutrition targets", "These are targets you choose. Munch stores and compares against them; it does not prescribe medical or dietary goals.")}<form id="settings-goals-form" class="settings-stack">${settingGroup("Daily energy & macros", "Leave any field blank if you do not want a target for it.", `<div class="targets-grid">${targetTile("daily_calories", "Calories", goals.daily_calories, "kcal", { step: "1" })}${targetTile("daily_protein_g", "Protein", goals.daily_protein_g, "g")}${targetTile("daily_carbs_g", "Carbohydrates", goals.daily_carbs_g, "g")}${targetTile("daily_fat_g", "Fat", goals.daily_fat_g, "g")}</div>`)}${settingGroup("Additional targets", "Optional targets remain separate from the primary macro summary.", `<div class="targets-grid">${targetTile("daily_fiber_g", "Fiber", goals.daily_fiber_g, "g")}${targetTile("daily_sugar_g", "Sugar", goals.daily_sugar_g, "g")}${targetTile("daily_water_ml", "Water", goals.daily_water_ml, "mL", { step: "1" })}${targetTile("daily_alcohol_g", "Alcohol", goals.daily_alcohol_g, "g")}</div><label class="target-tile target-tile-wide spacer-top"><span class="target-tile-label">Target weight</span><span class="target-tile-note">Optional. Uses your current display unit.</span><span class="target-tile-value"><input name="target_weight" type="number" min="1" step="0.1" value="${esc(targetWeight)}" inputmode="decimal" aria-label="Target weight"><small>${esc(unit)}</small></span><input type="hidden" name="unit" value="${esc(unit)}"></label>`)}${settingGroup("More nutrients", "Tracked from your food data. Leave blank for no target.", `<div class="targets-grid">${targetTile("daily_sodium_mg", "Sodium", goals.daily_sodium_mg, "mg", { step: "1" })}${targetTile("daily_saturated_fat_g", "Saturated fat", goals.daily_saturated_fat_g, "g")}${targetTile("daily_cholesterol_mg", "Cholesterol", goals.daily_cholesterol_mg, "mg", { step: "1" })}${targetTile("daily_potassium_mg", "Potassium", goals.daily_potassium_mg, "mg", { step: "1" })}</div>`)}<div class="settings-savebar"><span class="settings-save-status" role="status" aria-live="polite"></span><button class="button button-primary" type="submit">Preview target changes</button><button class="button button-secondary" type="button" data-action="guidance-preferences">Guidance preferences</button></div></form><section class="panel spacer-top" id="goal-guidance-review"><p>Loading goal review and history…</p></section><section class="panel spacer-top" id="goal-change-preview" aria-live="polite"></section>`,
-    );
+    const extraTargetCount = [
+        goals.daily_fiber_g,
+        goals.daily_sugar_g,
+        goals.daily_water_ml,
+        goals.daily_alcohol_g,
+        goals.target_weight_g,
+        goals.daily_sodium_mg,
+        goals.daily_saturated_fat_g,
+        goals.daily_cholesterol_mg,
+        goals.daily_potassium_mg,
+    ].filter((v) => v != null).length;
+    return `<div class="operate-view goals-view">${goalsHubTabsMarkup("targets")}${sectionHeading("Goals & Preferences", "Nutrition targets", "Targets you choose. Munch tracks against them without prescribing goals.")}<form id="settings-goals-form" class="settings-stack">${settingGroup("Daily energy & macros", "Leave blank for no target.", `<div class="targets-grid">${targetTile("daily_calories", "Calories", goals.daily_calories, "kcal", { step: "1" })}${targetTile("daily_protein_g", "Protein", goals.daily_protein_g, "g")}${targetTile("daily_carbs_g", "Carbohydrates", goals.daily_carbs_g, "g")}${targetTile("daily_fat_g", "Fat", goals.daily_fat_g, "g")}</div>`)}<details class="panel item-edit-more"><summary>More targets · Fiber, Water, Weight &amp; Micros${extraTargetCount ? ` (${extraTargetCount} set)` : ""}</summary><div class="spacer-top"><div class="targets-grid">${targetTile("daily_fiber_g", "Fiber", goals.daily_fiber_g, "g")}${targetTile("daily_sugar_g", "Sugar", goals.daily_sugar_g, "g")}${targetTile("daily_water_ml", "Water", goals.daily_water_ml, "mL", { step: "1" })}${targetTile("daily_alcohol_g", "Alcohol", goals.daily_alcohol_g, "g")}</div><label class="target-tile target-tile-wide spacer-top"><span class="target-tile-label">Target weight</span><span class="target-tile-note">Uses your current display unit.</span><span class="target-tile-value"><input name="target_weight" type="number" min="1" step="0.1" value="${esc(targetWeight)}" inputmode="decimal" aria-label="Target weight"><small>${esc(unit)}</small></span><input type="hidden" name="unit" value="${esc(unit)}"></label><div class="targets-grid spacer-top">${targetTile("daily_sodium_mg", "Sodium", goals.daily_sodium_mg, "mg", { step: "1" })}${targetTile("daily_saturated_fat_g", "Saturated fat", goals.daily_saturated_fat_g, "g")}${targetTile("daily_cholesterol_mg", "Cholesterol", goals.daily_cholesterol_mg, "mg", { step: "1" })}${targetTile("daily_potassium_mg", "Potassium", goals.daily_potassium_mg, "mg", { step: "1" })}</div></div></details><div class="settings-savebar"><span class="settings-save-status" role="status" aria-live="polite"></span><button class="button button-primary" type="submit">Preview target changes</button></div></form><section class="panel spacer-top" id="goal-change-preview" aria-live="polite"></section><details class="panel spacer-top item-edit-more"><summary>Goal review &amp; revision history</summary><div id="goal-guidance-review" class="spacer-top"><p class="tiny">Loading goal review and history…</p></div></details></div>`;
 }
 
 function statusPill(text, tone = "neutral") {
     return `<span class="account-status account-status-${tone}">${esc(text)}</span>`;
 }
 
-// Goals intake (goals intake brief): the user's stated goal plus
-// five skippable questions. Every field is optional — "No answer" is
-// a real choice on each band question, and blank lists save as
-// empty. Saving posts the whole form, so the stored intake always
-// matches what is on screen. Numeric targets stay on Settings →
-// Nutrition targets; this page never computes or prescribes one.
 const GOALS_ACTIVITY_OPTIONS = [
     ["under_30", "Under 30 min"],
     ["30_to_60", "30–60 min"],
@@ -393,7 +409,34 @@ function goalsSegmentedField(name, legend, note, options, current) {
 function goalsIntakePage(intake) {
     const data = intake || {};
     const listText = (list) => (Array.isArray(list) ? list.join(", ") : "");
-    return `${sectionHeading("Munch", "Your goals", "Suggestions, meal ideas and the assistant work from what you put here — your goal in your words, not one Munch picks for you. Every question is optional, and you can change or clear any of it whenever you like.")}<form id="goals-intake-form" class="settings-stack">${settingGroup("Your goal", "This is the goal everything else factors around.", `<label class="settings-field"><span>What are you trying to do?</span><textarea name="stated_goal" rows="3" maxlength="500" placeholder="e.g. Lower my fat intake at dinner">${esc(data.stated_goal || "")}</textarea></label>`)}${settingGroup("A few quick questions", "Rough answers are fine. Skip any of them — an unanswered question changes nothing.", `${goalsSegmentedField("activity_band", "How active is a typical day?", "Moving around, on your feet, exercise — all of it together, roughly.", GOALS_ACTIVITY_OPTIONS, data.activity_band || "")}${goalsSegmentedField("eating_pattern", "How do you mostly eat?", "", GOALS_EATING_OPTIONS, data.eating_pattern || "")}${goalsSegmentedField("hardest_meal", "Which meal is hardest to get right?", "", GOALS_HARDEST_MEAL_OPTIONS, data.hardest_meal || "")}<label class="settings-field"><span>Never suggest these</span><small>Foods you dislike, or that haven't worked for you. Comma-separated.</small><input name="never_suggest" value="${esc(listText(data.never_suggest))}" maxlength="600" placeholder="e.g. cilantro, protein shakes"></label><label class="settings-field"><span>Allergies</span><small>Anything listed here is never suggested or planned for you, anywhere in Munch. Comma-separated.</small><input name="allergies" value="${esc(listText(data.allergies))}" maxlength="600" placeholder="e.g. peanuts, shellfish"></label>`)}<div class="settings-savebar"><span class="settings-save-status" role="status" aria-live="polite"></span><button class="button button-primary" type="submit">Save</button></div></form>`;
+    return `<div class="operate-view goals-view">${goalsHubTabsMarkup("goal")}${sectionHeading("Goals & Preferences", "My Goal", "Your goal in your words. Suggestions and the assistant work from this.")}<form id="goals-intake-form" class="settings-stack"><input type="hidden" name="never_suggest" value="${esc(listText(data.never_suggest))}" /><input type="hidden" name="allergies" value="${esc(listText(data.allergies))}" />${settingGroup("Your goal", "", `<label class="settings-field"><span>What are you trying to do?</span><textarea name="stated_goal" rows="3" maxlength="500" placeholder="e.g. Lower my fat intake at dinner">${esc(data.stated_goal || "")}</textarea></label>`)}${settingGroup("Habits", "Optional — skip any you don't need.", `${goalsSegmentedField("activity_band", "How active is a typical day?", "", GOALS_ACTIVITY_OPTIONS, data.activity_band || "")}${goalsSegmentedField("eating_pattern", "How do you mostly eat?", "", GOALS_EATING_OPTIONS, data.eating_pattern || "")}${goalsSegmentedField("hardest_meal", "Which meal is hardest to get right?", "", GOALS_HARDEST_MEAL_OPTIONS, data.hardest_meal || "")}<p class="tiny">Allergies and disliked foods live under <a class="text-link" href="/app/goals?tab=preferences">Food &amp; Cooking →</a></p>`)}<div class="settings-savebar"><span class="settings-save-status" role="status" aria-live="polite"></span><button class="button button-primary" type="submit">Save goal</button></div></form></div>`;
+}
+
+function mergeUniqueCsv(a, b) {
+    const seen = new Set();
+    const out = [];
+    for (const item of [...(a || []), ...(b || [])]) {
+        const trimmed = String(item || "").trim();
+        const key = trimmed.toLowerCase();
+        if (trimmed && !seen.has(key)) {
+            seen.add(key);
+            out.push(trimmed);
+        }
+    }
+    return out;
+}
+
+function foodPreferencesTabPage(preferences, intake) {
+    const p = preferences || {};
+    const i = intake || {};
+    const mergedAllergies = mergeUniqueCsv(p.allergies, i.allergies).join(", ");
+    const mergedDislikes = mergeUniqueCsv(
+        p.disliked_ingredients,
+        i.never_suggest,
+    ).join(", ");
+    const textField = (label, name, value, placeholder = "Comma-separated") =>
+        `<label class="settings-field"><span>${esc(label)}</span><input name="${esc(name)}" value="${esc(value)}" maxlength="1200" placeholder="${esc(placeholder)}" /></label>`;
+    return `<div class="operate-view goals-view">${goalsHubTabsMarkup("preferences")}${sectionHeading("Goals & Preferences", "Food & Cooking", "One home for allergies, dislikes, taste, and planning defaults.")}<form id="unified-food-preferences-form" class="settings-stack" data-version="${esc(p.version ?? 1)}">${settingGroup("Dietary boundaries", "Used across meal ideas, planning, and AI chat.", `${textField("Allergies", "allergies", mergedAllergies, "e.g. peanuts, shellfish")}${textField("Never suggest / Disliked foods", "disliked_ingredients", mergedDislikes, "e.g. cilantro, protein shakes")}${textField("Excluded ingredients", "excluded_ingredients", (p.excluded_ingredients || []).join(", "), "Ingredients to always exclude")}`)}${settingGroup("Taste & cooking style", "", `<label class="settings-field"><span>Objective</span><select name="objective"><option value="track_only" ${p.objective === "track_only" ? "selected" : ""}>Track only</option><option value="maintain" ${p.objective === "maintain" ? "selected" : ""}>Maintain weight</option><option value="gain" ${p.objective === "gain" ? "selected" : ""}>Gain weight</option><option value="lose" ${p.objective === "lose" ? "selected" : ""}>Lose weight</option></select></label>${textField("Liked ingredients", "liked_ingredients", (p.liked_ingredients || []).join(", "))}${textField("Cuisines", "cuisines", (p.cuisines || []).join(", "))}${textField("Flavor preferences", "flavors", (p.flavors || []).join(", "))}${textField("Available equipment", "equipment", (p.equipment || []).join(", "))}${textField("Preferred cooking methods", "preferred_methods", (p.preferred_methods || []).join(", "))}${textField("Avoided cooking methods", "avoided_methods", (p.avoided_methods || []).join(", "))}`)}<details class="panel item-edit-more"><summary>Planning defaults · Time, servings &amp; repeats</summary><div class="settings-stack spacer-top"><label class="settings-field"><span>Cooking difficulty</span><select name="difficulty"><option value="any" ${p.difficulty === "any" ? "selected" : ""}>Any</option><option value="easy" ${p.difficulty === "easy" ? "selected" : ""}>Easy</option><option value="moderate" ${p.difficulty === "moderate" ? "selected" : ""}>Moderate</option><option value="advanced" ${p.difficulty === "advanced" ? "selected" : ""}>Advanced</option></select></label><div class="item-edit-grid-2"><label class="settings-field"><span>Max prep minutes</span><input name="max_prep_minutes" type="number" min="1" max="1440" value="${esc(p.max_prep_minutes ?? "")}" /></label><label class="settings-field"><span>Max total minutes</span><input name="max_total_minutes" type="number" min="1" max="1440" value="${esc(p.max_total_minutes ?? "")}" /></label><label class="settings-field"><span>Usual servings</span><input name="servings" type="number" min="0.25" max="50" step="0.25" value="${esc(p.servings ?? 2)}" /></label><label class="settings-field"><span>Repeat window days</span><input name="repeat_window_days" type="number" min="0" max="365" value="${esc(p.repeat_window_days ?? 7)}" /></label></div>${toggleRow("allow_repeats", "Allow recipe repeats", "Allow the same recipe more than once per repeat window.", Boolean(p.allow_repeats))}${toggleRow("suggestions_enabled", "Allow goal review prompts", "Show optional periodic goal check-ins.", Boolean(p.suggestions_enabled))}</div></details><div class="settings-savebar"><span class="settings-save-status" role="status" aria-live="polite"></span><button class="button button-primary" type="submit">Save preferences</button></div></form></div>`;
 }
 
 async function billingPage(data, ctx) {
@@ -618,47 +661,24 @@ function accountPage(data) {
     );
 }
 
-function morePage(features) {
-    const flags = normalizeFeatureFlags(features);
+function morePage() {
     const items = [
-        // Chat v2 placement (Contextual only): no More-row entry for
-        // the chat agent — it is reached from the surface entries on
-        // Today, Meal Plan, Pantry, and Trends only.
-        [
-            "/app/trends",
-            "Trends",
-            "Calories, weight and patterns over time",
-            "↗",
-        ],
-        // Today navigation (brief item 6): History's two doors are the
-        // calendar sheet's search row and this More card.
-        ["/app/log", "History", "Search past meals and review any range", "▤"],
-        // Goals intake (goals intake brief): the stated-goal page —
-        // core context for every AI surface, so it is never behind a
-        // feature toggle.
         [
             "/app/goals",
-            "Your goals",
-            "What you're working toward, in your words",
+            "Goals & Preferences",
+            "Nutrition targets, personal goals, and food preferences",
             "◎",
         ],
-        // Today navigation (brief item 4): Cooks and Recipes traded
-        // places — Recipes holds the bottom-nav slot now, so Cooks
-        // takes the More-list slot Recipes used to occupy. Feature
-        // toggles (T3): with Cooks off, its More card is gone too.
-        ...(flags.cooks
-            ? [["/app/cooks", "Cooks", "Your cooking sessions", "♨"]]
-            : []),
         ["/app/household", "Household", "Members and shared features", "⌂"],
         [
             "/app/settings",
             "Settings",
-            "Profile, billing, connections and data",
+            "Profile, features, billing, connections, and data",
             "⚙",
         ],
         ["/help", "Help", "Connection and product help", "?"],
     ];
-    return `${sectionHeading("Munch", "More", "Everything that does not need a permanent spot in the mobile navigation.")}<div class="more-grid">${items.map(([href, title, description, icon]) => `<a class="more-card" href="${href}"><span class="more-icon" aria-hidden="true">${icon}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><span class="settings-chevron" aria-hidden="true">›</span></a>`).join("")}</div>`;
+    return `${sectionHeading("Munch", "More", "")}<div class="more-grid">${items.map(([href, title, description, icon]) => `<a class="more-card" href="${href}"><span class="more-icon" aria-hidden="true">${icon}</span><div><h3>${esc(title)}</h3><p>${esc(description)}</p></div><span class="settings-chevron" aria-hidden="true">›</span></a>`).join("")}</div>`;
 }
 
 // S6 slice 8 — inline confirmations for the Household destructive
@@ -831,45 +851,8 @@ function hydrateTimezoneSelect() {
         .join("");
 }
 
-export async function renderAccountRoute(route, ctx) {
-    if (route === "more") {
-        ctx.content.innerHTML = morePage(ctx.state?.bootstrap?.features);
-        return;
-    }
-    if (route === "goals") {
-        ctx.setLoading("Loading your goals…");
-        let intake = null;
-        try {
-            const result = await ctx.api("/api/app/goals-intake", {
-                keepPrevious: true,
-            });
-            intake = result?.intake ?? null;
-        } catch {
-            intake = null;
-        }
-        ctx.content.innerHTML = `<div class="operate-view goals-view">${goalsIntakePage(intake)}</div>`;
-        return;
-    }
-    if (route === "household") {
-        ctx.setLoading("Loading household…");
-        // S6 slice 8: the Household surface renders inside the shared
-        // operate-view scope (slice 1's mechanism) so its fusion styles
-        // in app-overrides.css voice Editorial Serif for this surface
-        // only; Settings routes keep their current styling until
-        // slice 9.
-        ctx.content.innerHTML = `<div class="operate-view household-view">${await householdPage(ctx)}</div>`;
-        return;
-    }
-    ctx.setLoading("Loading settings…");
-    const data = await ctx.api("/api/app/settings");
-    if (route === "settings") ctx.content.innerHTML = settingsIndex(data);
-    if (route === "settings-profile") ctx.content.innerHTML = profilePage(data);
-    if (route === "settings-features") {
-        ctx.content.innerHTML = featuresPage(data);
-        await hydrateFeatures(ctx);
-    }
-    if (route === "settings-goals") ctx.content.innerHTML = goalsPage(data);
-    if (route === "settings-goals") {
+async function hydrateGoalGuidanceReview(ctx) {
+    try {
         const [review, history] = await Promise.all([
             ctx.api("/api/app/guidance/goals/review", { keepPrevious: true }),
             ctx.api("/api/app/guidance/goals/history?limit=10", {
@@ -887,8 +870,79 @@ export async function renderAccountRoute(route, ctx) {
                     return `<div class="food-row"><div><strong>Revision ${esc(revision.revision)} · ${esc(revision.objective)}</strong><small>${esc(new Date(revision.created_at).toLocaleDateString())} · ${setTargets} targets · ${esc(revision.origin)}</small></div><span>${revision.confirmed ? "Confirmed" : "Pending"}</span></div>`;
                 })
                 .join("");
-            panel.innerHTML = `<div class="panel-title"><div><h3>Goal review</h3><span>${esc(review.status.replaceAll("_", " "))}</span></div><span class="source-chip source-saved">${esc(review.objective)}</span></div><p>${esc(review.rationale)}</p><p class="tiny">Recent evidence: ${esc(review.evidence.logged_nutrition_days)} logged nutrition days and ${esc(review.evidence.weight_measurements)} weight measurements across ${esc(review.evidence.weight_measurement_span_days)} days.</p><p class="tiny">Munch does not prescribe numeric targets. You can review your own changes above; each confirmed update is recorded below.</p><div class="spacer-top">${historyRows || `<p class="tiny">No goal revisions recorded yet.</p>`}</div>`;
+            panel.innerHTML = `<div class="panel-title"><div><h3>Goal review</h3><span>${esc(review.status.replaceAll("_", " "))}</span></div><span class="source-chip source-saved">${esc(review.objective)}</span></div><p>${esc(review.rationale)}</p><p class="tiny">Recent evidence: ${esc(review.evidence.logged_nutrition_days)} logged nutrition days and ${esc(review.evidence.weight_measurements)} weight measurements across ${esc(review.evidence.weight_measurement_span_days)} days.</p><div class="spacer-top">${historyRows || `<p class="tiny">No goal revisions recorded yet.</p>`}</div>`;
         }
+    } catch {
+        const panel = ctx.content.querySelector("#goal-guidance-review");
+        if (panel)
+            panel.innerHTML = `<p class="tiny">Goal review unavailable.</p>`;
+    }
+}
+
+export async function renderAccountRoute(route, ctx) {
+    if (route === "more") {
+        ctx.content.innerHTML = morePage();
+        return;
+    }
+    if (route === "goals" || route === "settings-goals") {
+        const requestedTab = new URLSearchParams(location.search).get("tab");
+        const tab =
+            route === "settings-goals"
+                ? "targets"
+                : ["targets", "goal", "preferences"].includes(
+                        requestedTab || "",
+                    )
+                  ? requestedTab
+                  : "targets";
+        ctx.setLoading("Loading goals & preferences…");
+        if (tab === "goal") {
+            let intake = null;
+            try {
+                const result = await ctx.api("/api/app/goals-intake", {
+                    keepPrevious: true,
+                });
+                intake = result?.intake ?? null;
+            } catch {
+                intake = null;
+            }
+            ctx.content.innerHTML = goalsIntakePage(intake);
+            return;
+        }
+        if (tab === "preferences") {
+            const [prefsRes, intakeRes] = await Promise.all([
+                ctx
+                    .api("/api/app/guidance/preferences", {
+                        keepPrevious: true,
+                    })
+                    .catch(() => ({ preferences: {} })),
+                ctx
+                    .api("/api/app/goals-intake", { keepPrevious: true })
+                    .catch(() => ({ intake: null })),
+            ]);
+            ctx.state.lastGoalsIntake = intakeRes?.intake ?? null;
+            ctx.content.innerHTML = foodPreferencesTabPage(
+                prefsRes?.preferences || {},
+                intakeRes?.intake || null,
+            );
+            return;
+        }
+        const data = await ctx.api("/api/app/settings");
+        ctx.content.innerHTML = goalsPage(data);
+        await hydrateGoalGuidanceReview(ctx);
+        return;
+    }
+    if (route === "household") {
+        ctx.setLoading("Loading household…");
+        ctx.content.innerHTML = `<div class="operate-view household-view">${await householdPage(ctx)}</div>`;
+        return;
+    }
+    ctx.setLoading("Loading settings…");
+    const data = await ctx.api("/api/app/settings");
+    if (route === "settings") ctx.content.innerHTML = settingsIndex(data);
+    if (route === "settings-profile") ctx.content.innerHTML = profilePage(data);
+    if (route === "settings-features") {
+        ctx.content.innerHTML = featuresPage(data);
+        await hydrateFeatures(ctx);
     }
     if (route === "settings-billing")
         ctx.content.innerHTML = await billingPage(data, ctx);
@@ -981,6 +1035,81 @@ function saveStatus(form, message) {
 }
 
 export async function handleAccountSubmit(form, ctx) {
+    if (form.id === "unified-food-preferences-form") {
+        const values = Object.fromEntries(new FormData(form));
+        const list = (raw) =>
+            String(raw || "")
+                .split(",")
+                .map((item) => item.trim())
+                .filter(Boolean);
+        const allergies = list(values.allergies);
+        const disliked = list(values.disliked_ingredients);
+        const prefsBody = {
+            confirm: true,
+            expected_version: Number(form.dataset.version || 1),
+            preferences: {
+                objective: values.objective || "track_only",
+                suggestions_enabled:
+                    form.elements.suggestions_enabled?.checked === true,
+                allergies,
+                excluded_ingredients: list(values.excluded_ingredients),
+                disliked_ingredients: disliked,
+                liked_ingredients: list(values.liked_ingredients),
+                cuisines: list(values.cuisines),
+                flavors: list(values.flavors),
+                equipment: list(values.equipment),
+                preferred_methods: list(values.preferred_methods),
+                avoided_methods: list(values.avoided_methods),
+                difficulty: values.difficulty || "any",
+                max_prep_minutes: values.max_prep_minutes
+                    ? Number(values.max_prep_minutes)
+                    : null,
+                max_total_minutes: values.max_total_minutes
+                    ? Number(values.max_total_minutes)
+                    : null,
+                servings: values.servings ? Number(values.servings) : 2,
+                repeat_window_days:
+                    values.repeat_window_days !== ""
+                        ? Number(values.repeat_window_days)
+                        : 7,
+                allow_repeats: form.elements.allow_repeats?.checked === true,
+            },
+        };
+        const prevIntake = ctx.state?.lastGoalsIntake || {};
+        const syncedIntake = {
+            stated_goal: prevIntake.stated_goal ?? null,
+            activity_band: prevIntake.activity_band ?? null,
+            eating_pattern: prevIntake.eating_pattern ?? null,
+            hardest_meal: prevIntake.hardest_meal ?? null,
+            allergies,
+            never_suggest: disliked,
+        };
+        const submit = form.querySelector("button[type='submit']");
+        if (submit) submit.disabled = true;
+        try {
+            const saved = await ctx.api("/api/app/guidance/preferences", {
+                method: "PUT",
+                body: JSON.stringify(prefsBody),
+                keepPrevious: true,
+            });
+            if (saved?.preferences?.version != null) {
+                form.dataset.version = String(saved.preferences.version);
+            }
+            await ctx
+                .api("/api/app/goals-intake", {
+                    method: "PUT",
+                    body: JSON.stringify({ intake: syncedIntake }),
+                    keepPrevious: true,
+                })
+                .catch(() => null);
+            ctx.state.lastGoalsIntake = syncedIntake;
+            saveStatus(form, "Saved");
+            ctx.toast("Food & cooking preferences saved.");
+        } finally {
+            if (submit) submit.disabled = false;
+        }
+        return true;
+    }
     if (form.id === "goals-intake-form") {
         const values = Object.fromEntries(new FormData(form));
         const list = (raw) =>

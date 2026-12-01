@@ -333,14 +333,15 @@ test("packaged shell renders the can't-reach state when the API dies mid-session
     // the next view must render the designed can't-reach state with a
     // retry action — not a hanging spinner or a raw error.
     await page.route("**/api/app/**", (route) => route.abort());
-    // Today navigation (brief item 6): History left the bottom nav,
-    // so at phone widths the way there is the More door; on desktop
-    // the sidebar History link (same data-route) is the visible one.
+    // Navigate to another data view: at phone widths the Progress
+    // hub is a bottom-nav destination whose landing (Trends) fetches
+    // immediately — with the API down the whole view is replaced by
+    // the can't-reach state, hub tabs included. On desktop the
+    // sidebar History link (same data-route) is the visible one.
     if ((page.viewportSize()?.width ?? 0) > 768) {
         await page.locator('a[data-route="log"]:visible').first().click();
     } else {
-        await page.locator('a[data-route="more"]:visible').first().click();
-        await page.locator('.more-card[href="/app/log"]').click();
+        await page.locator('a[data-route="progress"]:visible').first().click();
     }
     await expect(page.getByTestId("api-down-state")).toBeVisible();
     await expect(page.getByTestId("api-down-state")).toContainText(
@@ -536,7 +537,9 @@ test("packaged meal composer picks the natural portion first and logs the chosen
 
     await page.goto(`${baseURL}/`);
     await expect(page.getByRole("button", { name: "Add water" })).toBeVisible();
-    await page.getByRole("button", { name: "Add meal" }).first().click();
+    // PR #365: the Today header's primary action is labelled
+    // "Log meal" (the same data-action="add-meal" entry point).
+    await page.locator('[data-action="add-meal"]').click();
 
     // Composer wave pins (C1/C2/C5): the packaged composer carries
     // no typed barcode field, no Look up button, and no Meal name
@@ -562,15 +565,23 @@ test("packaged meal composer picks the natural portion first and logs the chosen
     await expect(result).toContainText("100 g");
     await result.click();
 
+    // PR #365: the composer is tabbed — picking a food files it
+    // under the Selected tab (badge count 1) and stays on Find
+    // foods; the portion/quantity editor lives in the Selected pane.
+    await page
+        .locator('[data-action="composer-tab"][data-tab="selected"]')
+        .click();
+
     // The portion picker opens on the natural portion, labelled with
     // its gram weight, with the macro line reflecting that portion.
     const portionSelect = page.locator('[data-composer-field="portion_id"]');
     await expect(portionSelect).toBeVisible();
     await expect(portionSelect).toHaveValue("cup");
-    // C4: the tap lands in the new food's quantity editor.
+    // C4's successor: the new food's quantity editor is the Selected
+    // pane's content — visible and editable in place.
     await expect(
         page.locator('[data-composer-field="quantity"]'),
-    ).toBeFocused();
+    ).toBeVisible();
     const firstOption = await portionSelect
         .locator("option")
         .first()
@@ -934,17 +945,23 @@ test("UX wave F1: the meal editor opens and saves in the packaged bundle", async
         `article.meal-card[data-meal-id="${FIXTURE_MEAL_ID}"]`,
     );
     await expect(card).toBeVisible();
-    await expect(card.locator("h4")).toHaveText("Bundle E2E Lunch");
+    await expect(card.locator(".meal-summary-name")).toHaveText(
+        "Bundle E2E Lunch",
+    );
 
-    await card.getByRole("button", { name: "Edit" }).click();
+    // PR #365: the compact card is the entry point — tapping it
+    // opens the Unified Meal Sheet; metadata edits live behind the
+    // sheet's Edit info form ("Save info"), not a separate editor.
+    await card.locator(".meal-summary-card").click();
     const dialog = page.locator("#app-dialog");
     await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Edit info" }).click();
     const description = dialog.locator(
-        '#edit-meal-form textarea[name="description"]',
+        '#edit-meal-form input[name="description"]',
     );
     await expect(description).toHaveValue("Bundle E2E Lunch");
     await description.fill("Bundle E2E Lunch — edited");
-    await dialog.getByRole("button", { name: "Save meal details" }).click();
+    await dialog.locator('#edit-meal-form button[type="submit"]').click();
 
     await expect(page.locator("#toast-region")).toContainText("Meal updated.");
     expect(
@@ -954,7 +971,9 @@ test("UX wave F1: the meal editor opens and saves in the packaged bundle", async
                 entry.path === `/api/app/meals/${FIXTURE_MEAL_ID}`,
         ),
     ).toBe(true);
-    await expect(card.locator("h4")).toHaveText("Bundle E2E Lunch — edited");
+    await expect(card.locator(".meal-summary-name")).toHaveText(
+        "Bundle E2E Lunch — edited",
+    );
 });
 
 test("UX wave F1: Duplicate works in the packaged bundle", async ({ page }) => {
@@ -966,7 +985,12 @@ test("UX wave F1: Duplicate works in the packaged bundle", async ({ page }) => {
     );
     await expect(card).toBeVisible();
 
-    await card.getByRole("button", { name: "Duplicate" }).click();
+    // PR #365: Duplicate lives in the Meal Sheet's meta bar now —
+    // open the sheet from the card first.
+    await card.locator(".meal-summary-card").click();
+    const sheet = page.locator("#app-dialog");
+    await expect(sheet).toBeVisible();
+    await sheet.locator('[data-action="duplicate-meal"]').click();
 
     // The button opens the duplicate dialog (day + meal-type choices;
     // the day defaults to tomorrow, the type to the meal's own) — the
@@ -1014,7 +1038,12 @@ test("UX wave F4: delete-meal completes through the inline confirm in the packag
     );
     await expect(card).toBeVisible();
 
-    await card.getByRole("button", { name: "Delete" }).click();
+    // PR #365: Delete lives in the Meal Sheet's meta bar — open
+    // the sheet from the card, then the same inline confirm asks.
+    await card.locator(".meal-summary-card").click();
+    const sheet = page.locator("#app-dialog");
+    await expect(sheet).toBeVisible();
+    await sheet.locator('[data-action="delete-meal"]').click();
     const confirmBox = page.locator(".plan-inline-confirm");
     await expect(confirmBox).toBeVisible();
     await expect(confirmBox).toContainText(

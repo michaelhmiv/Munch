@@ -931,19 +931,22 @@
    The input reset must beat the portal-wide .app-content input rule in
    app-overrides.css, so its selector mirrors that rule's :not() chain
    and adds the settings scope. The grid stays two columns at phone
-   width — unlike .settings-form-grid it never collapses. */
+   width — unlike .settings-form-grid it never collapses. Scope widened
+   2026-12-01 to .goals-view: the Goals hub renders these tiles inside
+   .operate-view.goals-view, where the settings-only scope never
+   matched and the tile inputs overflowed their tiles. */
 .targets-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
 }
 .target-tile {
     display: block;
     background: #fffdf8;
     border: 1px solid #d8cdb6;
     border-radius: 12px;
-    padding: 10px 12px 9px;
-    min-height: 88px;
+    padding: 8px 10px 7px;
+    min-height: 64px;
     cursor: text;
 }
 .target-tile:focus-within {
@@ -969,7 +972,7 @@
     align-items: baseline;
     gap: 5px;
 }
-.operate-view.settings-view
+.operate-view:is(.settings-view, .goals-view)
     .target-tile
     input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
         [type="hidden"]
@@ -996,4 +999,43 @@
     font-size: 13.5px;
     color: #6e7462;
     font-weight: 400;
+}
+
+/* Goals & Preferences hub condensing (2026-12-01, owner ruling): the
+   hub's three forms ride the shared settings grammar at a tighter
+   rhythm than the legacy settings pages — smaller group chrome,
+   tighter stacks and field rows, a leaner save bar. Scoped to
+   .goals-view so the classic Settings pages keep their spacing. */
+.operate-view.goals-view .settings-page-head {
+    margin-bottom: 12px;
+}
+.operate-view.goals-view .settings-page-head p:not(.settings-eyebrow) {
+    margin-top: 4px;
+}
+.operate-view.goals-view .hub-tabs {
+    margin-bottom: 10px;
+}
+.operate-view.goals-view .settings-stack {
+    gap: 10px;
+}
+.operate-view.goals-view .settings-group > header {
+    padding: 10px 14px;
+}
+.operate-view.goals-view .settings-group > header p {
+    margin-top: 2px;
+}
+.operate-view.goals-view .settings-group-body {
+    gap: 9px;
+    padding: 10px 12px 12px;
+}
+.operate-view.goals-view .settings-field {
+    gap: 3px;
+    font-size: 0.84rem;
+}
+.operate-view.goals-view .settings-savebar {
+    gap: 10px;
+    padding: 8px 0 0;
+}
+.operate-view.goals-view .spacer-top {
+    margin-top: 10px;
 }
