@@ -3605,6 +3605,70 @@ dialog .guided-grocery-row input[type="checkbox"] {
     accent-color: #176b3a;
 }
 
+/* Horizontal pass (owner ruling 2026-12-01): for entry rows, actions
+   and values ride BESIDE the entry — vertical stacking is the
+   fallback, not the default. A lone action on its own line under an
+   entry wastes the row's width and a line of vertical view. These
+   rules sit after the cook-detail 44px drawn floor above and yield
+   it for row actions: they draw at the house 31px anchor and keep
+   the ≥44px hit on the shared ::after overlay. */
+
+/* Timeline: the wide 3-column row already carries Correct beside the
+   entry; at phone width the title/time block and the note stack in
+   the first column and Correct rides the right side of the title
+   line instead of stretching full-width on its own line. */
+.cook-event-row .button {
+    min-height: 31px;
+}
+
+@media (max-width: 700px) {
+    .cook-event-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+    }
+
+    .cook-event-row > div {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .cook-event-row > p {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    .cook-event-row > .button {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: start;
+    }
+}
+
+/* Dishes: the actions leave their own full row and ride the entry's
+   right side as a column. The earlier full-row treatment answered a
+   capture where a squeezed side column wrapped "Log eaten portion"
+   into three lines — the buttons now keep their natural width
+   (flex: none, nowrap, an auto-sized column) and the label column
+   absorbs the squeeze instead. */
+.cook-dish {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+}
+
+.cook-dish-actions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    justify-content: flex-start;
+    gap: 8px;
+}
+
+.cook-dish-actions .button {
+    flex: none;
+    white-space: nowrap;
+    min-height: 31px;
+}
+
 /* =====================================================================
    S6 slice 6 — Editorial Serif fusion for Groceries (Operate surface
    6), inheriting S6 slice 1's shared dialog chrome (themed openDialog
