@@ -6,9 +6,15 @@ import * as cheerio from "cheerio";
 // Composer changes (approved rendering, Michael 2026-11-20/21):
 // 1. The "Log meal" family reads "Log food" — composer submit,
 //    openRecipeLog, openPlannedLog, and photo review's two
-//    "Confirm and log meal" buttons. editMeal's "Save meal" stays.
-//    The MCP meal-review widget button joined the family by
-//    Michael's follow-up ruling later on 2026-11-21.
+//    "Confirm and log meal" buttons. The MCP meal-review widget
+//    button joined the family by Michael's follow-up ruling later
+//    on 2026-11-21. SUPERSEDED IN PART by PR #365 (owner-approved
+//    2026-12-01): the Today header's primary button reads "Log
+//    meal" again — that is now the ONLY "Log meal" label in app.js;
+//    the logging submits keep "Log food" / "Confirm and log food".
+//    Meal editing moved into the Unified Meal Sheet: editMeal just
+//    opens the sheet, metadata saves via "Save info", items via
+//    "Save item" — the old "Save meal" editor no longer exists.
 // 2. The Selected foods list renders newest first (the items array
 //    itself stays in add order — only the display flips, so sync,
 //    payload order, and draft persistence are untouched).
@@ -332,10 +338,14 @@ describe("composer newest-first list (approved rendering frame A/C)", () => {
     });
 });
 
-describe('"Log meal" family renamed to "Log food"', () => {
-    test("no Log meal / Confirm and log meal labels remain in app.js", () => {
-        expect(source).not.toContain("Log meal");
+describe('"Log food" submit labels; "Log meal" only on the Today header (PR #365)', () => {
+    test('"Confirm and log meal" is gone; "Log meal" survives only as the Today header primary', () => {
         expect(source).not.toContain("Confirm and log meal");
+        // Exactly one "Log meal" label remains in app.js: the Today
+        // header's primary button (PR #365, owner-approved
+        // 2026-12-01). Every logging submit reads "Log food".
+        expect(source.match(/Log meal/g)).toHaveLength(1);
+        expect(source).toContain('data-action="add-meal">Log meal</button>');
     });
 
     test("the MCP meal-review widget button reads Log food", () => {
@@ -379,12 +389,20 @@ describe('"Log meal" family renamed to "Log food"', () => {
         expect(recipe).toContain("data-log-submit>Log food</button>");
     });
 
-    test("editMeal keeps Save meal (not a log label)", () => {
-        const edit = source.slice(
-            source.indexOf("async function editMeal("),
-            source.indexOf("async function editMeal(") + 4000,
-        );
-        expect(edit).toContain(">Save meal</button>");
+    test("meal editing saves through the Meal Sheet (Save info / Save item); no Save meal editor remains", () => {
+        // editMeal is now a thin delegation into the Unified Meal
+        // Sheet — the standalone editor with "Save meal" is gone.
+        const editStart = source.indexOf("async function editMeal(");
+        expect(editStart).toBeGreaterThan(-1);
+        const edit = source.slice(editStart, editStart + 200);
+        expect(edit).toContain("await openMealSheet(id");
+        expect(source).not.toContain("Save meal");
+        // The sheet's two save paths are the meal-edit saves now:
+        // metadata via the Edit info form, items via the item drawer.
+        expect(source).toContain('id="edit-meal-form"');
+        expect(source).toContain(">Save info</button>");
+        expect(source).toContain("data-meal-sheet-item-form");
+        expect(source).toContain(">Save item</button>");
     });
 });
 
