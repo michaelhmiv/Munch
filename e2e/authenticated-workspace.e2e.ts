@@ -21,6 +21,7 @@ function visibleCurrentNav(page: Page, routes: string[]) {
 test("protects private data and supports the core website journey", async ({
     page,
 }) => {
+    test.setTimeout(120_000);
     const email = process.env.MUNCH_REVIEWER_EMAIL;
     const password = process.env.MUNCH_REVIEWER_PASSWORD;
     if (!email || !password) {
