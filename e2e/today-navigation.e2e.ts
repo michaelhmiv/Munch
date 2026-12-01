@@ -151,7 +151,8 @@ test("calendar replaces the day buttons, dots mark logged days, macros break dow
     // (addendum 9). PR #365 moved the heading's Trends icon out of
     // the single-day view (the range heading keeps it): Trends is
     // reached through the Progress bottom-nav tab instead — the
-    // round trip below proves that door and returns to Today.
+    // round trip at the end of this test proves that door and
+    // returns to Today.
     const heading = page.locator(".today-view .page-heading");
     await expect(
         heading.locator('[data-action="open-calendar"]'),
@@ -165,12 +166,6 @@ test("calendar replaces the day buttons, dots mark logged days, macros break dow
     await expect(heading.getByText("structured nutrition record")).toHaveCount(
         0,
     );
-    await page.locator('.mobile-bottom-nav a[data-route="progress"]').click();
-    await expect(page).toHaveURL(/\/app\/trends$/);
-    await expect(page).toHaveTitle(/^Trends — Munch$/);
-    await page.locator('.mobile-bottom-nav a[data-route="today"]').click();
-    await expect(page).toHaveURL(/\/app\/?$/);
-    await expect(page).toHaveTitle(/^Today — Munch$/);
 
     // Items 4+6: five bottom-nav destinations at phone width
     // (PR #365: Today · Progress · Kitchen · Groceries · More).
@@ -296,6 +291,22 @@ test("calendar replaces the day buttons, dots mark logged days, macros break dow
         .click();
     await expect(page).toHaveURL(/\/app\/cooks$/);
     await expect(page).toHaveTitle(/^Cooks — Munch$/);
+
+    // The Trends door (PR #365): the Progress bottom tab, there
+    // and back. The taps run at the device's native size, not the
+    // 390px capture size: this test resizes an isMobile context,
+    // and in that resized state Chromium's split layout/visual
+    // viewports leave the fixed bottom bar's hit point covered by
+    // page content, so a tap there can never land (the click
+    // retries until the test timeout). Native size keeps the tap
+    // a real tap on the real bar.
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.locator('.mobile-bottom-nav a[data-route="progress"]').click();
+    await expect(page).toHaveURL(/\/app\/trends$/);
+    await expect(page).toHaveTitle(/^Trends — Munch$/);
+    await page.locator('.mobile-bottom-nav a[data-route="today"]').click();
+    await expect(page).toHaveURL(/\/app\/?$/);
+    await expect(page).toHaveTitle(/^Today — Munch$/);
 });
 
 test("future day renders the Planned projection; an unplanned future day is honestly empty", async ({
