@@ -9270,6 +9270,25 @@ dialog .auth-card.sheet-card {
     background: #fffdf8;
 }
 
+/* The datetime-local control's intrinsic width overflows its grid
+   column and hangs past the drawer edge; constrain the field chain. */
+.meal-sheet-meta-drawer .field {
+    min-width: 0;
+}
+
+.meal-sheet-meta-drawer input[type="datetime-local"] {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+/* Meal type needs little width; Logged at gets the larger share so
+   the full date + time renders without clipping. */
+.meal-sheet-meta-drawer .item-edit-grid-2 {
+    grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr);
+}
+
 .meal-sheet-picker-bar {
     display: flex;
     align-items: center;
