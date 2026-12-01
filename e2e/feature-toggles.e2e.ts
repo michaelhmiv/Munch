@@ -152,8 +152,8 @@ test("just logging strips the app to its spine; pantry data survives the round t
             .evaluate((el) => getComputedStyle(el, "::after").content);
         expect(inactiveDot).toBe("none");
 
-        // All-on: the six-destination nav and the Features page with
-        // every switch on.
+        // All-on: the five hub destinations (PR #365) and the
+        // Features page with every switch on.
         await page.goto("/app/settings/features");
         await expect(
             page.getByRole("heading", { name: "Features" }),
@@ -165,10 +165,9 @@ test("just logging strips the app to its spine; pantry data survives the round t
         }
         expect(await bottomNavLabels(page)).toEqual([
             "Today",
-            "Plan",
-            "Recipes",
+            "Progress",
+            "Kitchen",
             "Groceries",
-            "Pantry",
             "More",
         ]);
         await page.screenshot({
@@ -185,8 +184,15 @@ test("just logging strips the app to its spine; pantry data survives the round t
                 page.locator(`[data-feature-toggle="${module}"]`),
             ).not.toBeChecked();
         }
-        // T6: the bottom nav is honestly Today / More, equal shares.
-        expect(await bottomNavLabels(page)).toEqual(["Today", "More"]);
+        // T6: with every optional module off, the bottom nav is the
+        // honest spine — Today / Progress / More (Kitchen and
+        // Groceries drop with their modules; Progress is core) —
+        // in equal shares.
+        expect(await bottomNavLabels(page)).toEqual([
+            "Today",
+            "Progress",
+            "More",
+        ]);
         const todayBox = await page
             .locator('.mobile-bottom-nav a[data-route="today"]')
             .boundingBox();
@@ -197,11 +203,13 @@ test("just logging strips the app to its spine; pantry data survives the round t
         expect(moreBox).not.toBeNull();
         expect(Math.abs(todayBox!.width - moreBox!.width)).toBeLessThan(2);
         expect(todayBox!.height).toBeGreaterThanOrEqual(44);
-        // The sidebar renders from the same flags: core rows only.
+        // The sidebar renders from the same flags: core rows only
+        // (PR #365 order: Trends ahead of History, Goals is core).
         expect(await sidebarLabels(page)).toEqual([
             "Today",
-            "History",
             "Trends",
+            "History",
+            "Goals",
             "Household",
         ]);
         await page.screenshot({
@@ -211,14 +219,19 @@ test("just logging strips the app to its spine; pantry data survives the round t
             path: `${CAPTURE_DIR}/two-item-nav.png`,
         });
 
-        // T3: the More list shows no disabled module.
+        // T3: the More list shows no disabled module. PR #365
+        // slimmed More to account/support doors — it carries no
+        // module cards at all now, disabled or not; History (core)
+        // lives in the Progress hub instead.
         await page.goto("/app/more");
         await expect(
             page.locator(".more-card", { hasText: "Cooks" }),
         ).toHaveCount(0);
         await expect(
             page.locator(".more-card", { hasText: "History" }),
-        ).toHaveCount(1);
+        ).toHaveCount(0);
+        await page.goto("/app/trends");
+        await expect(page.locator('.hub-tab[href="/app/log"]')).toBeVisible();
 
         // T3: a bookmarked Pantry URL lands on Today with the notice,
         // never the pantry page or a 404.
