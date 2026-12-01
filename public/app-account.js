@@ -1045,32 +1045,35 @@ export async function handleAccountSubmit(form, ctx) {
         const allergies = list(values.allergies);
         const disliked = list(values.disliked_ingredients);
         const prefsBody = {
+            confirm: true,
             expected_version: Number(form.dataset.version || 1),
-            objective: values.objective || "track_only",
-            suggestions_enabled:
-                form.elements.suggestions_enabled?.checked === true,
-            allergies,
-            excluded_ingredients: list(values.excluded_ingredients),
-            disliked_ingredients: disliked,
-            liked_ingredients: list(values.liked_ingredients),
-            cuisines: list(values.cuisines),
-            flavors: list(values.flavors),
-            equipment: list(values.equipment),
-            preferred_methods: list(values.preferred_methods),
-            avoided_methods: list(values.avoided_methods),
-            difficulty: values.difficulty || "any",
-            max_prep_minutes: values.max_prep_minutes
-                ? Number(values.max_prep_minutes)
-                : null,
-            max_total_minutes: values.max_total_minutes
-                ? Number(values.max_total_minutes)
-                : null,
-            servings: values.servings ? Number(values.servings) : 2,
-            repeat_window_days:
-                values.repeat_window_days !== ""
-                    ? Number(values.repeat_window_days)
-                    : 7,
-            allow_repeats: form.elements.allow_repeats?.checked === true,
+            preferences: {
+                objective: values.objective || "track_only",
+                suggestions_enabled:
+                    form.elements.suggestions_enabled?.checked === true,
+                allergies,
+                excluded_ingredients: list(values.excluded_ingredients),
+                disliked_ingredients: disliked,
+                liked_ingredients: list(values.liked_ingredients),
+                cuisines: list(values.cuisines),
+                flavors: list(values.flavors),
+                equipment: list(values.equipment),
+                preferred_methods: list(values.preferred_methods),
+                avoided_methods: list(values.avoided_methods),
+                difficulty: values.difficulty || "any",
+                max_prep_minutes: values.max_prep_minutes
+                    ? Number(values.max_prep_minutes)
+                    : null,
+                max_total_minutes: values.max_total_minutes
+                    ? Number(values.max_total_minutes)
+                    : null,
+                servings: values.servings ? Number(values.servings) : 2,
+                repeat_window_days:
+                    values.repeat_window_days !== ""
+                        ? Number(values.repeat_window_days)
+                        : 7,
+                allow_repeats: form.elements.allow_repeats?.checked === true,
+            },
         };
         const prevIntake = ctx.state?.lastGoalsIntake || {};
         const syncedIntake = {
