@@ -147,7 +147,11 @@ test("usuals surface the habitual breakfast at its median portion, one-offs stay
         },
     ]);
 
-    await page.getByRole("button", { name: "Add meal" }).first().click();
+    // PR #365: the Today header's primary action is labelled
+    // "Log meal" (the same data-action="add-meal" entry point).
+    // Usuals render in the composer's Find foods pane, the default
+    // tab; added items file under the Selected pane.
+    await page.locator('[data-action="add-meal"]').click();
     const form = page.locator("#meal-form");
     await expect(form).toBeVisible();
 

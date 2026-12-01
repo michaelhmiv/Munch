@@ -174,10 +174,19 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
         await expect(card).toBeVisible();
         const dialog = page.locator("#app-dialog");
 
+        // PR #365: Duplicate lives in the Meal Sheet's meta bar —
+        // open the sheet from the compact card first, then the
+        // sheet's Duplicate swaps in the duplicate form.
+        const openDuplicateForm = async () => {
+            await card.locator(".meal-summary-card").click();
+            await expect(dialog).toBeVisible();
+            await dialog.locator('[data-action="duplicate-meal"]').click();
+            await expect(dialog.locator('[name="target_date"]')).toBeVisible();
+        };
+
         // --- Copy 1: Tomorrow quick-pick (the default), slot changed
         // from dinner to lunch.
-        await card.locator('button[data-action="duplicate-meal"]').click();
-        await expect(dialog).toBeVisible();
+        await openDuplicateForm();
         await expect(dialog.locator('[name="target_date"]')).toHaveValue(
             tomorrow,
         );
@@ -189,6 +198,7 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
         await expect(
             page.locator(".toast", { hasText: "Duplicated to" }),
         ).toBeVisible();
+        await expect(dialog).toBeHidden();
 
         const copySummary = await findMealOnDate(page, tomorrow, description);
         createdIds.push(copySummary.id);
@@ -199,8 +209,7 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
         expect(copy.calories).toBe(originalBefore.calories);
 
         // --- Copy 2: a picked past date, slot left at the original's.
-        await card.locator('button[data-action="duplicate-meal"]').click();
-        await expect(dialog).toBeVisible();
+        await openDuplicateForm();
         await dialog.locator('[name="target_date"]').fill(pastDate);
         // A hand-picked date that is neither quick-pick leaves both
         // quick-picks unselected — the highlight never claims a day the
@@ -215,6 +224,7 @@ test("duplicate sends a meal to another day, exactly as logged, original and pan
         await expect(
             page.locator(".toast", { hasText: "Duplicated to" }),
         ).toBeVisible();
+        await expect(dialog).toBeHidden();
 
         const pastSummary = await findMealOnDate(page, pastDate, description);
         createdIds.push(pastSummary.id);

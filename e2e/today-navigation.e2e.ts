@@ -146,14 +146,17 @@ test("calendar replaces the day buttons, dots mark logged days, macros break dow
         }
     });
 
-    // Item 1: the header carries the calendar icon (beside Trends)
-    // and no Previous / Today / Next buttons; the filler subtitle is
-    // gone (addendum 9).
+    // Item 1: the header carries the calendar icon and no Previous
+    // / Today / Next buttons; the filler subtitle is gone
+    // (addendum 9). PR #365 moved the heading's Trends icon out of
+    // the single-day view (the range heading keeps it): Trends is
+    // reached through the Progress bottom-nav tab instead — the
+    // round trip below proves that door and returns to Today.
     const heading = page.locator(".today-view .page-heading");
     await expect(
         heading.locator('[data-action="open-calendar"]'),
     ).toBeVisible();
-    await expect(heading.locator('[data-action="open-trends"]')).toBeVisible();
+    await expect(heading.locator('[data-action="open-trends"]')).toHaveCount(0);
     for (const name of ["Previous", "Today", "Next"]) {
         await expect(
             heading.getByRole("button", { name, exact: true }),
@@ -162,11 +165,19 @@ test("calendar replaces the day buttons, dots mark logged days, macros break dow
     await expect(heading.getByText("structured nutrition record")).toHaveCount(
         0,
     );
+    await page.locator('.mobile-bottom-nav a[data-route="progress"]').click();
+    await expect(page).toHaveURL(/\/app\/trends$/);
+    await expect(page).toHaveTitle(/^Trends — Munch$/);
+    await page.locator('.mobile-bottom-nav a[data-route="today"]').click();
+    await expect(page).toHaveURL(/\/app\/?$/);
+    await expect(page).toHaveTitle(/^Today — Munch$/);
 
-    // Items 4+6: six bottom-nav destinations at phone width.
+    // Items 4+6: five bottom-nav destinations at phone width
+    // (PR #365: Today · Progress · Kitchen · Groceries · More).
     const nav = page.locator(".mobile-bottom-nav");
-    await expect(nav.locator("a")).toHaveCount(6);
-    await expect(nav.locator('a[href="/app/recipes"]')).toBeVisible();
+    await expect(nav.locator("a")).toHaveCount(5);
+    await expect(nav.locator('a[data-route="kitchen"]')).toBeVisible();
+    await expect(nav.locator('a[href="/app/recipes"]')).toHaveCount(0);
     await expect(nav.locator('a[href="/app/log"]')).toHaveCount(0);
     await expect(nav.locator('a[href="/app/cooks"]')).toHaveCount(0);
 
@@ -249,11 +260,12 @@ test("calendar replaces the day buttons, dots mark logged days, macros break dow
     await expect(page).toHaveTitle(/^History — Munch$/);
     await expect(page.locator("#meal-history-search")).toBeVisible();
 
-    // Item 6, door (b): the More list — History and Cooks are there,
-    // Recipes is not (it holds a nav slot now).
+    // Item 6, door (b): the hubs. PR #365 simplified More to four
+    // cards (Goals, Household, Settings, Help) — History, Cooks,
+    // and Recipes all hold hub homes now, so none is a More card.
     await page.goto("/app/more");
-    await expect(page.locator('.more-card[href="/app/log"]')).toBeVisible();
-    await expect(page.locator('.more-card[href="/app/cooks"]')).toBeVisible();
+    await expect(page.locator('.more-card[href="/app/log"]')).toHaveCount(0);
+    await expect(page.locator('.more-card[href="/app/cooks"]')).toHaveCount(0);
     await expect(page.locator('.more-card[href="/app/recipes"]')).toHaveCount(
         0,
     );
@@ -264,6 +276,26 @@ test("calendar replaces the day buttons, dots mark logged days, macros break dow
             ),
         )
         .toBe(true);
+
+    // History's hub door: the Progress hub's History tab lands on
+    // the same History page as door (a).
+    await page.goto("/app/trends");
+    await page
+        .getByRole("navigation", { name: "Progress sections" })
+        .getByRole("link", { name: "History" })
+        .click();
+    await expect(page).toHaveURL(/\/app\/log$/);
+    await expect(page).toHaveTitle(/^History — Munch$/);
+    await expect(page.locator("#meal-history-search")).toBeVisible();
+
+    // Cooks' hub door: the Kitchen hub's Cooks tab.
+    await page.goto("/app/plan");
+    await page
+        .getByRole("navigation", { name: "Kitchen sections" })
+        .getByRole("link", { name: "Cooks" })
+        .click();
+    await expect(page).toHaveURL(/\/app\/cooks$/);
+    await expect(page).toHaveTitle(/^Cooks — Munch$/);
 });
 
 test("future day renders the Planned projection; an unplanned future day is honestly empty", async ({
