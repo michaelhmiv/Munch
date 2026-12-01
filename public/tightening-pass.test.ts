@@ -74,19 +74,18 @@ describe("Today hierarchy", () => {
         expect(render).toContain('<div class="summary-grid">');
     });
 
-    test("panels compose Daily details + Meals on a lived day, entries last", () => {
+    test("panels compose Daily details + Meals on a lived day without duplicate entry panels", () => {
         expect(render).toContain("${dailyDetailsPanel}${mealsSection}");
         expect(render).toContain("${mealsSection}${dailyDetailsPanel}");
-        expect(render).toContain("${entriesPanel}");
-        // Planned today rides at the foot of the Meals panel.
-        expect(render).toContain("${mealsPanel}${plannedTodayBlock}");
+        expect(render).not.toContain("Hydration entries");
+        expect(render).not.toContain("Weight entries");
+        // Planned today rides at the foot of the Meals panel; pending drafts sit above Meals.
+        expect(render).toContain("${draftsStrip}${mealsPanel}${plannedTodayBlock}");
         // The summary cards live in the Daily details panel.
         const detailsAt = render.indexOf("const dailyDetailsPanel");
         const waterAt = render.indexOf('metricCard("Water"');
-        const entriesAt = render.indexOf("const entriesPanel");
         expect(detailsAt).toBeGreaterThan(-1);
         expect(waterAt).toBeGreaterThan(detailsAt);
-        expect(entriesAt).toBeGreaterThan(waterAt);
     });
 
     test("Today's meal groups render with the empty-slot collapse on", () => {

@@ -10,7 +10,6 @@ await mkdir(output, { recursive: true });
 await cp("public", output, { recursive: true });
 
 let appHtml = await readFile("public/app.html", "utf8");
-appHtml = appHtml.replaceAll('href="/app/pantry"', 'href="/pantry.html"');
 appHtml = appHtml.replace(
     /<script type="module" src="\/app-integrity\.js"><\/script>\s*<script type="module" src="\/app\.js"><\/script>\s*<script type="module" src="\/app-patches\.js"><\/script>/,
     '<script type="module" src="/mobile-entry.js"></script>',
@@ -20,7 +19,7 @@ if (!appHtml.includes("/mobile-entry.js")) {
 }
 await writeFile(join(output, "index.html"), appHtml);
 
-for (const file of ["app.js", "pantry.js", "app-patches.js"]) {
+for (const file of ["app.js", "pantry.js", "pantry-view.js", "app-patches.js"]) {
     const path = join(output, file);
     const source = await readFile(path, "utf8");
     const migrated = source.replace(

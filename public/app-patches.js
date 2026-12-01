@@ -496,21 +496,12 @@ document.addEventListener(
         const button = event.target.closest("[data-action]");
         if (!button) return;
         const action = button.dataset.action;
-        if (!action || !["edit-meal", "add-weight"].includes(action)) {
+        if (action !== "add-weight") {
             return;
         }
 
         event.preventDefault();
         event.stopImmediatePropagation();
-
-        if (action === "edit-meal") {
-            try {
-                await showMealEditor(button.dataset.id || "");
-            } catch (error) {
-                patchToast(error.message || "Could not load meal", "error");
-            }
-            return;
-        }
 
         const preferredUnit = await fetchPatchedPreferredWeightUnit();
         showPatchedDialog(

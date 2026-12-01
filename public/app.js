@@ -37,13 +37,16 @@ import {
 import { defaultMealType } from "./meal-slot.js";
 import { formatRecipeQuantity } from "./quantity-format.js";
 import {
+    PROGRESS_HUB_SEGMENTS,
     ROUTE_FEATURE_MODULES,
     applyFeatureNav,
+    kitchenHubSegments,
     moduleOffNotice,
     normalizeFeatureFlags,
     queueModuleOffNotice,
     takeModuleOffNotice,
 } from "./feature-nav.js";
+import { renderPantryView } from "./pantry-view.js";
 import {
     applyRangeTap,
     eachDateInRange,
@@ -246,6 +249,7 @@ const routes = {
     "/app/recipes": "recipes",
     "/app/cooks": "cooks",
     "/app/plan": "plan",
+    "/app/pantry": "pantry",
     "/app/groceries": "groceries",
     "/app/chat": "chat",
     ...accountRoutes,
@@ -260,10 +264,11 @@ const titles = {
     today: ["Daily workspace", "Today"],
     log: ["Nutrition history", "History"],
     trends: ["Patterns and progress", "Trends"],
-    foods: ["Reusable nutrition data", "Foods"],
+    foods: ["Reusable nutrition data", "Saved foods"],
     recipes: ["Structured cooking memory", "Recipes"],
     cooks: ["Cooking sessions", "Cooks"],
     plan: ["Personal and household", "Meal Plan"],
+    pantry: ["Kitchen inventory", "Pantry"],
     groceries: ["Shopping workspace", "Groceries"],
     chat: ["AI chat agent", "Chat"],
     ...accountTitles,
@@ -673,32 +678,82 @@ function errorState(error) {
     content.innerHTML = `<div class="error-state"><div><h2>That view could not be loaded.</h2><p>${escapeHtml(error?.message || "An unexpected error occurred.")}</p><button class="button button-primary spacer-top" data-action="refresh">Try again</button></div></div>`;
 }
 
+function hubTabsMarkup(segments, activeRoute, ariaLabel) {
+    if (!segments?.length || segments.length < 2) return "";
+    return `<nav class="hub-tabs" aria-label="${escapeHtml(ariaLabel)}">${segments
+        .map((seg) => {
+            const active = seg.route === activeRoute;
+            return `<a class="hub-tab${active ? " is-active" : ""}" href="${escapeHtml(seg.href)}"${active ? ' aria-current="page"' : ""}>${escapeHtml(seg.label)}</a>`;
+        })
+        .join("")}</nav>`;
+}
+
+function progressHubTabsMarkup(activeRoute) {
+    return hubTabsMarkup(
+        PROGRESS_HUB_SEGMENTS,
+        activeRoute,
+        "Progress sections",
+    );
+}
+
+function kitchenHubTabsMarkup(activeRoute) {
+    return hubTabsMarkup(
+        kitchenHubSegments(state.bootstrap?.features),
+        activeRoute,
+        "Kitchen sections",
+    );
+}
+
+const KITCHEN_LAST_KEY = "munch-kitchen-last";
+
+function rememberKitchenRoute(route) {
+    try {
+        sessionStorage.setItem(KITCHEN_LAST_KEY, route);
+    } catch {
+        // Storage unavailable
+    }
+}
+
+function preferredKitchenHref(features) {
+    const segments = kitchenHubSegments(features);
+    if (!segments.length) return "/app";
+    try {
+        const last = sessionStorage.getItem(KITCHEN_LAST_KEY);
+        const match = segments.find((seg) => seg.route === last);
+        if (match) return match.href;
+    } catch {
+        // Storage unavailable
+    }
+    return segments[0].href;
+}
+
 function setActiveRoute(route) {
+    const progressRoutes = new Set(["trends", "log", "foods"]);
+    const kitchenRoutes = new Set(["plan", "recipes", "pantry", "cooks"]);
     const moreRoutes = new Set([
         "more",
         "goals",
         "household",
-        "trends",
-        "foods",
-        // Today navigation (brief items 4+6): Recipes holds a bottom-
-        // nav slot now, so it marks its own link current; Cooks and
-        // History live behind More on mobile, so More is their
-        // current-link stand-in.
-        "cooks",
-        "log",
         "settings",
         "settings-profile",
+        "settings-features",
         "settings-goals",
         "settings-billing",
         "settings-connections",
         "settings-data",
         "settings-account",
     ]);
+    if (kitchenRoutes.has(route)) rememberKitchenRoute(route);
     const primaryRoute = route.startsWith("settings-") ? "settings" : route;
     document.querySelectorAll("[data-route]").forEach((link) => {
         const requested = link.dataset.route;
+        if (requested === "kitchen") {
+            link.href = preferredKitchenHref(state.bootstrap?.features);
+        }
         const active =
             requested === primaryRoute ||
+            (requested === "progress" && progressRoutes.has(route)) ||
+            (requested === "kitchen" && kitchenRoutes.has(route)) ||
             (requested === "more" && moreRoutes.has(route));
         link.classList.toggle("is-active", active);
         if (active) link.setAttribute("aria-current", "page");
@@ -892,18 +947,22 @@ function updateWaterConvertHint(form) {
     }
 }
 
-// F8 via F2: the Water card's decomposition carries the day's entries
-// and the Add water action, so both live one tap from the top of
-// Today instead of below the entire Meals list.
+// F8 via F2 + 2026-11-29 Today declutter: the Water & Weight cards'
+// decompositions carry the day's entries WITH inline Edit/Delete and
+// the Add action, eliminating the duplicate Hydration/Weight entry
+// panels that previously sat at the bottom of Today.
 function waterMetricDetail(entries) {
     const rows = [...(entries || [])]
         .reverse()
-        .map((entry) =>
-            metricDetailRow(
-                `${formatTime(entry.logged_at ?? entry.loggedAt)}${entry.notes ? ` · ${entry.notes}` : ""}`,
-                `${number(entry.amount_ml ?? entry.amountMl)} ml`,
-            ),
-        )
+        .map((entry) => {
+            const id = entry.id;
+            const amount = entry.amount_ml ?? entry.amountMl;
+            const loggedAt = entry.logged_at ?? entry.loggedAt;
+            const actions = id
+                ? `<div class="auth-actions metric-detail-entry-actions"><button class="button button-quiet button-small" type="button" data-action="edit-water" data-id="${escapeHtml(id)}">Edit</button><button class="button button-quiet button-small" type="button" data-action="delete-water" data-id="${escapeHtml(id)}">Delete</button></div>`
+                : "";
+            return `<div class="food-row metric-detail-entry"><div class="metric-detail-entry-copy"><strong>${number(amount)} ml</strong><small>${escapeHtml(formatTime(loggedAt))}${entry.notes ? ` · ${escapeHtml(entry.notes)}` : ""}</small></div>${actions}</div>`;
+        })
         .join("");
     return `${rows || `<p class="metric-detail-empty">No water entries yet today.</p>`}<div class="auth-actions metric-detail-actions"><button class="button button-secondary button-small" type="button" data-action="add-water">Add water</button></div>`;
 }
@@ -912,15 +971,18 @@ function weightMetricDetail(entries, unit) {
     const rows = [...(entries || [])]
         .reverse()
         .map((entry) => {
+            const id = entry.id;
+            const entryUnit = entry.unit || unit;
             const value =
                 entry.value ??
                 (entry.weight_g == null
                     ? null
-                    : weightFromGrams(entry.weight_g, unit));
-            return metricDetailRow(
-                `${formatTime(entry.logged_at ?? entry.loggedAt)}${entry.notes ? ` · ${entry.notes}` : ""}`,
-                value == null ? "—" : `${number(value, 1)} ${unit}`,
-            );
+                    : weightFromGrams(entry.weight_g, entryUnit));
+            const loggedAt = entry.logged_at ?? entry.loggedAt;
+            const actions = id
+                ? `<div class="auth-actions metric-detail-entry-actions"><button class="button button-quiet button-small" type="button" data-action="edit-weight" data-id="${escapeHtml(id)}">Edit</button><button class="button button-quiet button-small" type="button" data-action="delete-weight" data-id="${escapeHtml(id)}">Delete</button></div>`
+                : "";
+            return `<div class="food-row metric-detail-entry"><div class="metric-detail-entry-copy"><strong>${value == null ? "—" : `${number(value, 1)} ${escapeHtml(entryUnit)}`}</strong><small>${escapeHtml(formatTime(loggedAt))}${entry.notes ? ` · ${escapeHtml(entry.notes)}` : ""}</small></div>${actions}</div>`;
         })
         .join("");
     return `${rows || `<p class="metric-detail-empty">No weight entries yet today.</p>`}<div class="auth-actions metric-detail-actions"><button class="button button-secondary button-small" type="button" data-action="add-weight">Add weight</button></div>`;
@@ -1027,14 +1089,39 @@ function weightEntryRows(entries, fallbackUnit) {
         )}</div>${entries.length > visible.length ? `<p class="tiny">Showing the most recent ${visible.length} of ${entries.length} entries.</p>` : ""}`;
 }
 
+function mealCardItemsPreview(meal) {
+    const portion = meal?.recipePortion;
+    if (portion && portion.mode !== "servings") {
+        const entered = portionEnteredText(portion);
+        if (entered) {
+            return `${entered} · ${shareFractionShort(portion.share)} of recipe`;
+        }
+    }
+    const items = meal?.items || [];
+    if (!items.length) return "Legacy aggregate entry";
+    const names = items
+        .slice(0, 3)
+        .map((item) => String(item.name || "").trim())
+        .filter(Boolean);
+    const extra = items.length - names.length;
+    if (!names.length)
+        return `${items.length} food${items.length === 1 ? "" : "s"}`;
+    return extra > 0 ? `${names.join(", ")} + ${extra} more` : names.join(", ");
+}
+
 function mealCard(meal) {
     mealDescriptionsById.set(
         String(meal.id),
         meal.description || "Untitled meal",
     );
     mealTypesById.set(String(meal.id), meal.meal_type || "snack");
-    const type = meal.meal_type || "snack";
-    return `<article class="meal-card" data-meal-id="${escapeHtml(meal.id)}"><div class="meal-card-head"><div><h4>${escapeHtml(mealDisplayName(meal))}</h4><div class="meal-meta"><span>${escapeHtml(formatTime(meal.logged_at))}</span><span>${escapeHtml(type)}</span>${meal.notes ? `<span>${escapeHtml(meal.notes)}</span>` : ""}</div></div><strong>${meal.calories == null ? "—" : `${number(meal.calories)} kcal`}</strong></div><div class="meal-macros"><span class="macro-chip">Protein ${number(meal.protein_g, 1)}g</span><span class="macro-chip">Carbs ${number(meal.carbs_g, 1)}g</span><span class="macro-chip">Fat ${number(meal.fat_g, 1)}g</span>${meal.fiber_g == null ? "" : `<span class="macro-chip">Fiber ${number(meal.fiber_g, 1)}g</span>`}${meal.sugar_g == null ? "" : `<span class="macro-chip">Sugar ${number(meal.sugar_g, 1)}g</span>`}</div>${mealItems(meal.items, meal)}<div class="auth-actions"><button class="button button-secondary button-small" data-action="view-meal-details" data-id="${escapeHtml(meal.id)}">View details</button><button class="button button-secondary button-small" data-action="edit-meal" data-id="${escapeHtml(meal.id)}">Edit</button><button class="button button-quiet button-small" data-action="duplicate-meal" data-id="${escapeHtml(meal.id)}">Duplicate</button><button class="button button-quiet button-small" data-action="delete-meal" data-id="${escapeHtml(meal.id)}">Delete</button></div></article>`;
+    const macros = [
+        `P ${number(meal.protein_g, 1)}g`,
+        `C ${number(meal.carbs_g, 1)}g`,
+        `F ${number(meal.fat_g, 1)}g`,
+    ].join(" · ");
+    const preview = mealCardItemsPreview(meal);
+    return `<article class="meal-card meal-card-compact" data-meal-id="${escapeHtml(meal.id)}"><button class="meal-summary-card" type="button" data-action="view-meal-details" data-id="${escapeHtml(meal.id)}"><div class="meal-summary-top"><span class="meal-summary-name">${escapeHtml(mealDisplayName(meal))}</span><span class="meal-summary-kcal">${meal.calories == null ? "—" : `${number(meal.calories)} kcal`}<span class="meal-summary-chev" aria-hidden="true">›</span></span></div><div class="meal-summary-meta"><span>${escapeHtml(formatTime(meal.logged_at))}</span><span>${macros}</span>${meal.notes ? `<span>${escapeHtml(meal.notes)}</span>` : ""}</div><div class="meal-summary-items">${escapeHtml(preview)}</div></button></article>`;
 }
 
 function groupedMeals(meals, collapseEmptyGroups = false) {
@@ -1053,8 +1140,7 @@ function groupedMeals(meals, collapseEmptyGroups = false) {
             // Tightening pass (2026-11-21): on Today, an empty slot
             // collapses to its header row only — the header already
             // reads "No entries", so the empty card under it was pure
-            // vertical cost. History keeps the empty card (that
-            // screen was not part of the pass).
+            // vertical cost. History keeps the empty card.
             return `<section class="meal-group"><header class="meal-group-header"><div><span class="meal-dot ${type}"></span><strong>${type[0].toUpperCase() + type.slice(1)}</strong></div><span>${entries.length ? `${number(total)} kcal` : "No entries"}</span></header>${entries.length ? entries.map(mealCard).join("") : collapseEmptyGroups ? "" : `<div class="meal-card"><p>No ${type} logged.</p></div>`}</section>`;
         })
         .join("")}</div>`;
@@ -1063,11 +1149,16 @@ function groupedMeals(meals, collapseEmptyGroups = false) {
 function pendingDraftCard(draft) {
     const status =
         draft.openQuestionCount > 0
-            ? `${draft.openQuestionCount} question${draft.openQuestionCount === 1 ? "" : "s"} remaining`
+            ? `${draft.openQuestionCount} question${draft.openQuestionCount === 1 ? "" : "s"}`
             : draft.status === "awaiting_confirmation"
-              ? "Ready for confirmation"
+              ? "Ready to confirm"
               : "Needs review";
-    return `<article class="meal-card"><strong>${escapeHtml(draft.description || `${draft.sourceMode} meal`)}</strong><p>${escapeHtml(status)} · ${draft.itemCount} item${draft.itemCount === 1 ? "" : "s"}</p><div class="auth-actions"><button class="button button-secondary button-small" type="button" data-action="open-meal-draft" data-id="${escapeHtml(draft.id)}">Review draft</button></div></article>`;
+    return `<div class="pending-draft-row"><div class="pending-draft-row-copy"><strong>${escapeHtml(draft.description || `${draft.sourceMode} meal`)}</strong><small>${escapeHtml(status)} · ${draft.itemCount} item${draft.itemCount === 1 ? "" : "s"}</small></div><button class="button button-secondary button-small" type="button" data-action="open-meal-draft" data-id="${escapeHtml(draft.id)}">Review</button></div>`;
+}
+
+function pendingDraftsStrip(drafts) {
+    if (!drafts?.length) return "";
+    return `<section class="pending-drafts-strip" aria-label="Pending meal drafts"><div class="pending-drafts-head"><span>Pending drafts</span><span>${drafts.length}</span></div>${drafts.map(pendingDraftCard).join("")}</section>`;
 }
 
 async function renderToday() {
@@ -1099,27 +1190,16 @@ async function renderToday() {
     const mealsPanel = isFutureDay
         ? `<div class="panel-title"><h3>Planned meals</h3><span>${data.plannedMeals.length} planned</span></div>${plannedDayMeals(data.plannedMeals)}`
         : `<div class="panel-title"><h3>Meals</h3><span>${data.meals.length} logged</span></div>${groupedMeals(data.meals, true)}`;
-    // Tightening pass (approved 2026-11-21): the grid's panels are
-    // ordered by the screen's hierarchy. On a lived day the Water /
-    // Weight summary cards get their own Daily details panel directly
-    // under the day totals (they used to ride at the bottom of the
-    // aside), then Meals with "Planned today" at its foot, then the
-    // Hydration / Weight entry lists as the final panel. The summary
-    // grid also drops its inline two-column style: the stylesheet's
-    // single-column rule rows are the designed layout, and the inline
-    // style squeezed the cards until their + buttons wrapped
-    // (ruling 1, 2026-11-21). A future day keeps its planned meals
-    // first — Meals, then Daily details, then the entry lists.
+    // 2026-11-29 UX declutter: Water & Weight live ONCE in Daily
+    // details (each card expands to show entries with inline Edit /
+    // Delete), removing the duplicate Hydration/Weight entry panels at
+    // the foot of Today. Pending drafts surface directly above Meals
+    // whenever any exist so unfinished photo/text drafts aren't buried.
     const dailyDetailsPanel = `<section class="panel panel-span-12"><div class="panel-title"><h3>Daily details</h3></div><div class="summary-grid">${metricCard("Water", data.water.totalMl, " ml", goals.daily_water_ml, false, { key: "today-water", targetLink: true, headAction: { action: "add-water", label: "Add water" }, body: waterMetricDetail(data.water.entries) })}${metricCard("Weight", latestWeightValue, ` ${weightUnit}`, null, false, { key: "today-weight", headAction: { action: "add-weight", label: "Add weight" }, body: weightMetricDetail(data.weight, weightUnit) })}</div></section>`;
     const plannedTodayBlock =
         !isFutureDay && data.plannedMeals?.length
             ? `<div class="panel-title spacer-top"><h3>Planned today</h3><span>${data.plannedMeals.length}</span></div>${data.plannedMeals
                   .map((meal) => {
-                      // Log as planned states on Today: a logged entry reads
-                      // Logged; an evening prompt (the server sends
-                      // plannedPrompts only for today's unlogged meals)
-                      // offers Log it / Swap / Skip; any other unlogged meal
-                      // planned for today offers Log as planned.
                       const prompt =
                           !meal.logged &&
                           (data.plannedPrompts || []).some(
@@ -1141,19 +1221,9 @@ async function renderToday() {
                   })
                   .join("")}`
             : "";
-    const mealsSection = `<section class="panel panel-span-8">${mealsPanel}${plannedTodayBlock}</section>`;
-    const entriesPanel = `<section class="panel panel-span-4"><div class="panel-title"><h3>Hydration entries</h3><span>${state.waterEntries.length}</span></div>${waterEntryRows(state.waterEntries)}<div class="panel-title spacer-top"><h3>Weight entries</h3><span>${state.weightEntries.length}</span></div>${weightEntryRows(state.weightEntries, weightUnit)}${data.drafts?.length ? `<div class="panel-title spacer-top"><h3>Pending drafts</h3><span>${data.drafts.length}</span></div><div class="meal-groups">${data.drafts.map(pendingDraftCard).join("")}</div>` : ""}</section>`;
-    // S6 slice 1 (Editorial Serif fusion, tightened Today mock), as
-    // amended by the Next Up removal (plan-brain brief Part 2) and
-    // the 2026-11-21 tightening pass above: order is heading → day
-    // totals → the single ad slot → the dashboard grid. The standing
-    // Next Up suggestion section is removed — no standing AI card on
-    // Today; the ad slot keeps its position directly under the day
-    // summary panel. The ad slot markup is empty unless the
-    // ADS-FOUNDATION flag is on for a free packaged account. A future
-    // day swaps the totals for the Planned projection and drops the
-    // ad slot (it belongs to a lived day).
-    content.innerHTML = `<div class="operate-view today-view"><div class="page-heading"><div class="today-heading-row"><h2>${escapeHtml(formatDate(state.date, { weekday: true }))}</h2>${isFutureDay ? `<span class="day-kind-chip">Planned</span>` : ""}<div class="today-heading-icons"><button class="button button-secondary button-small trends-icon-btn" type="button" data-action="open-calendar" aria-label="Open calendar" title="Calendar"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg></button><button class="button button-secondary button-small trends-icon-btn" type="button" data-action="open-trends" aria-label="Open Trends" title="Trends"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><rect x="4" y="12" width="3.4" height="7" rx="1"/><rect x="10.3" y="7" width="3.4" height="12" rx="1"/><rect x="16.6" y="9.5" width="3.4" height="9.5" rx="1"/></svg></button></div></div><div class="auth-actions"></div></div><section class="panel">${macrosSection}</section>${isFutureDay ? "" : todayAdSlotMarkup()}<div class="dashboard-grid">${isFutureDay ? `${mealsSection}${dailyDetailsPanel}` : `${dailyDetailsPanel}${mealsSection}`}${entriesPanel}</div></div>`;
+    const draftsStrip = !isFutureDay ? pendingDraftsStrip(data.drafts) : "";
+    const mealsSection = `<section class="panel panel-span-12">${draftsStrip}${mealsPanel}${plannedTodayBlock}</section>`;
+    content.innerHTML = `<div class="operate-view today-view"><div class="page-heading"><div class="today-heading-row"><h2>${escapeHtml(formatDate(state.date, { weekday: true }))}</h2>${isFutureDay ? `<span class="day-kind-chip">Planned</span>` : ""}<div class="today-heading-icons"><button class="button button-secondary button-small trends-icon-btn" type="button" data-action="open-calendar" aria-label="Open calendar" title="Calendar"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg></button>${brainChatLink("today", "Talk to the AI about today")}</div></div><div class="auth-actions"></div></div><section class="panel">${macrosSection}</section>${isFutureDay ? "" : todayAdSlotMarkup()}<div class="dashboard-grid">${isFutureDay ? `${mealsSection}${dailyDetailsPanel}` : `${dailyDetailsPanel}${mealsSection}`}</div></div>`;
 }
 
 // =====================================================================
@@ -2007,9 +2077,9 @@ async function renderLog() {
             ? formatDate(state.date, { weekday: true })
             : `Last ${historyDays} days`;
     const resultText = query
-        ? `${number(data.meals.length)} matching meal${data.meals.length === 1 ? "" : "s"} from ${escapeHtml(formatDate(start))} through ${escapeHtml(formatDate(state.date))}.`
-        : `Review meals, item-level provenance, notes, and totals from ${escapeHtml(formatDate(start))} through ${escapeHtml(formatDate(state.date))}.`;
-    content.innerHTML = `<div class="operate-view log-view"><div class="page-heading"><div><h2>${escapeHtml(heading)}</h2><p>${resultText}</p></div><div class="auth-actions"><button class="button button-secondary button-small" type="button" data-action="manage-saved-foods">Saved foods</button><button class="button button-secondary button-small" data-action="date-prev">Previous</button><button class="button button-secondary button-small" data-action="date-today">Today</button><button class="button button-secondary button-small" data-action="date-next">Next</button></div></div><section class="panel"><form id="meal-history-search-form" class="meal-composer-search-row"><label class="field" style="flex:1"><span>Search meal history</span><input class="input" id="meal-history-search" name="query" type="search" value="${escapeHtml(query)}" placeholder="Search chicken, peanut butter, restaurant…" autocomplete="off" /></label><div class="auth-actions"><button class="button button-primary button-small" type="submit">Search</button>${query ? '<button class="button button-quiet button-small" type="button" data-action="clear-meal-search">Clear</button>' : ""}</div></form><div class="auth-actions spacer-top log-range-row" role="group" aria-label="History range">${rangeButtons}</div></section><section class="panel spacer-top"><div class="summary-grid">${metricCard("Calories", data.totals.calories, " kcal", null, true, { key: "log-calories", body: mealMetricDetail(data.meals, "calories", " kcal", { groupByDay: historyDays > 1, timezone: data.timezone }) })}${metricCard("Protein", data.totals.proteinG, "g", null, false, { key: "log-protein", body: mealMetricDetail(data.meals, "protein_g", "g", { groupByDay: historyDays > 1, timezone: data.timezone }) })}${metricCard("Carbohydrates", data.totals.carbsG, "g", null, false, { key: "log-carbs", body: mealMetricDetail(data.meals, "carbs_g", "g", { groupByDay: historyDays > 1, timezone: data.timezone }) })}${metricCard("Fat", data.totals.fatG, "g", null, false, { key: "log-fat", body: mealMetricDetail(data.meals, "fat_g", "g", { groupByDay: historyDays > 1, timezone: data.timezone }) })}</div></section>${mealSearchSummary(data.search)}<div class="spacer-top">${data.meals.length ? groupedMeals(data.meals) : `<div class="empty-state"><div><h3>${query ? "No matching meals" : "No meals logged"}</h3><p>${query ? "Try another keyword or expand the date range." : "Log a meal to build your history."}</p></div></div>`}</div></div>`;
+        ? `${number(data.meals.length)} matching meal${data.meals.length === 1 ? "" : "s"} · ${escapeHtml(formatDate(start))} – ${escapeHtml(formatDate(state.date))}`
+        : `${escapeHtml(formatDate(start))} – ${escapeHtml(formatDate(state.date))}`;
+    content.innerHTML = `<div class="operate-view log-view">${progressHubTabsMarkup("log")}<div class="page-heading"><div><h2>${escapeHtml(heading)}</h2><p>${resultText}</p></div><div class="auth-actions"><button class="button button-secondary button-small" data-action="date-prev">Previous</button><button class="button button-secondary button-small" data-action="date-today">Today</button><button class="button button-secondary button-small" data-action="date-next">Next</button></div></div><section class="panel"><form id="meal-history-search-form" class="meal-composer-search-row"><label class="field" style="flex:1"><span>Search meal history</span><input class="input" id="meal-history-search" name="query" type="search" value="${escapeHtml(query)}" placeholder="Search chicken, peanut butter, restaurant…" autocomplete="off" /></label><div class="auth-actions"><button class="button button-primary button-small" type="submit">Search</button>${query ? '<button class="button button-quiet button-small" type="button" data-action="clear-meal-search">Clear</button>' : ""}</div></form><div class="auth-actions spacer-top log-range-row" role="group" aria-label="History range">${rangeButtons}</div></section><section class="panel spacer-top"><div class="summary-grid">${metricCard("Calories", data.totals.calories, " kcal", null, true, { key: "log-calories", body: mealMetricDetail(data.meals, "calories", " kcal", { groupByDay: historyDays > 1, timezone: data.timezone }) })}${metricCard("Protein", data.totals.proteinG, "g", null, false, { key: "log-protein", body: mealMetricDetail(data.meals, "protein_g", "g", { groupByDay: historyDays > 1, timezone: data.timezone }) })}${metricCard("Carbohydrates", data.totals.carbsG, "g", null, false, { key: "log-carbs", body: mealMetricDetail(data.meals, "carbs_g", "g", { groupByDay: historyDays > 1, timezone: data.timezone }) })}${metricCard("Fat", data.totals.fatG, "g", null, false, { key: "log-fat", body: mealMetricDetail(data.meals, "fat_g", "g", { groupByDay: historyDays > 1, timezone: data.timezone }) })}</div></section>${mealSearchSummary(data.search)}<div class="spacer-top">${data.meals.length ? groupedMeals(data.meals) : `<div class="empty-state"><div><h3>${query ? "No matching meals" : "No meals logged"}</h3><p>${query ? "Try another keyword or expand the date range." : "Log a meal on Today to build your history."}</p></div></div>`}</div></div>`;
 }
 
 function savedFoodListMarkup(foods) {
@@ -2690,7 +2760,11 @@ function paintTrends() {
         flushPair();
         cardsHtml = parts.join("");
     }
-    content.innerHTML = `<div class="operate-view trends-view"><div class="page-heading"><div><h2>Trends</h2><p>${rangeLabel} · ${escapeHtml(formatDate(data.startDate))} – ${escapeHtml(formatDate(data.endDate))}</p></div><div class="trends-controls"><div class="trends-pills" role="group" aria-label="Trends range">${TRENDS_RANGES.map((range) => `<button type="button" class="trends-pill${range.key === rangeKey ? " is-on" : ""}" data-action="trends-range" data-range="${range.key}"${range.days ? ` data-days="${range.days}"` : ""} aria-pressed="${range.key === rangeKey}">${range.label}</button>`).join("")}</div><div class="trends-actions"><button class="button ${editing ? "button-primary" : "button-secondary"} button-small" type="button" data-action="trends-edit-toggle">${editing ? "Done" : "Edit"}</button><button class="button button-secondary button-small" type="button" data-action="trends-add">+ Chart</button></div></div></div>${cardsHtml}${trendsDigestMarkup(data)}</div>`;
+    const hubTabs =
+        typeof progressHubTabsMarkup === "function"
+            ? progressHubTabsMarkup("trends")
+            : "";
+    content.innerHTML = `<div class="operate-view trends-view">${hubTabs}<div class="page-heading"><div><h2>Trends</h2><p>${rangeLabel} · ${escapeHtml(formatDate(data.startDate))} – ${escapeHtml(formatDate(data.endDate))}</p></div><div class="trends-controls"><div class="trends-pills" role="group" aria-label="Trends range">${TRENDS_RANGES.map((range) => `<button type="button" class="trends-pill${range.key === rangeKey ? " is-on" : ""}" data-action="trends-range" data-range="${range.key}"${range.days ? ` data-days="${range.days}"` : ""} aria-pressed="${range.key === rangeKey}">${range.label}</button>`).join("")}</div><div class="trends-actions"><button class="button ${editing ? "button-primary" : "button-secondary"} button-small" type="button" data-action="trends-edit-toggle">${editing ? "Done" : "Edit"}</button><button class="button button-secondary button-small" type="button" data-action="trends-add">+ Chart</button></div></div></div>${cardsHtml}${trendsDigestMarkup(data)}</div>`;
 }
 
 async function renderTrends() {
@@ -2867,7 +2941,21 @@ function openTrendsWeekdaySheet(cardKey, dow) {
 async function renderFoods() {
     setLoading("Loading saved foods…");
     const data = await api("/api/app/foods");
-    content.innerHTML = `<div class="operate-view foods-view"><div class="page-heading"><div><h2>Saved foods</h2><p>${data.total} reusable food${data.total === 1 ? "" : "s"}${data.limit ? ` of ${data.limit}` : ""}.</p></div><div class="auth-actions"><input class="input" id="food-filter" type="search" placeholder="Filter saved foods" aria-label="Filter saved foods" /></div></div><section class="panel"><div id="food-list">${data.foods.length ? `<div class="data-table-wrap"><table class="data-table"><thead><tr><th>Food</th><th>Source</th><th>Default portion</th><th>Used</th><th>Last used</th></tr></thead><tbody>${data.foods.map((food) => `<tr data-food-label="${escapeHtml(food.label.toLowerCase())}"><td><strong>${escapeHtml(food.label)}</strong><br /><small>${escapeHtml(food.food?.brand || food.food?.name || "")}</small></td><td>${sourceBadge(food.provider)}</td><td>${escapeHtml(food.defaultPortionId || "Choose when logging")}</td><td>${number(food.useCount)}</td><td>${food.lastUsedAt ? escapeHtml(formatDate(food.lastUsedAt.slice(0, 10), { year: true })) : "Never"}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty-state"><div><h3>No saved foods yet</h3><p>Confirm a provider food in your AI assistant, then save it for reuse.</p></div></div>`}</div></section></div>`;
+    const rows = (data.foods || [])
+        .map((food) => {
+            const snapshot = food.food || {};
+            const portion = foodPortion(snapshot, food.defaultPortionId);
+            const meta = [
+                food.food?.brand || food.food?.name || "",
+                portion?.label || "Choose portion when logging",
+                `Used ${number(food.useCount)}×`,
+            ]
+                .filter(Boolean)
+                .join(" · ");
+            return `<div class="food-row" data-food-label="${escapeHtml(food.label.toLowerCase())}"><div><strong>${escapeHtml(food.label)}</strong><small>${sourceBadge(food.provider || snapshot.provider)} ${escapeHtml(meta)}</small></div><button class="button button-quiet button-small" type="button" data-action="delete-saved-food" data-id="${escapeHtml(food.id)}">Remove</button></div>`;
+        })
+        .join("");
+    content.innerHTML = `<div class="operate-view foods-view">${progressHubTabsMarkup("foods")}<div class="page-heading"><div><h2>Saved foods</h2><p>${data.total} saved${data.limit ? ` of ${data.limit}` : ""}</p></div><div class="auth-actions"><button class="button button-primary button-small" type="button" data-action="manage-saved-foods">+ Save food</button></div></div><section class="panel"><input class="input" id="food-filter" type="search" placeholder="Filter saved foods" aria-label="Filter saved foods" /><div id="food-list" class="spacer-top">${rows ? `<div class="food-items">${rows}</div>` : `<div class="empty-state"><div><h3>No saved foods yet</h3><p>Save a verified food for one-tap reuse when logging.</p></div></div>`}</div></section></div>`;
 }
 
 async function planningData() {
@@ -3029,7 +3117,7 @@ async function renderRecipes() {
     // divided View · Log · Plan strip riding each card. No ad slot
     // exists on this surface: the app's only slot is on Today (final
     // ad law).
-    content.innerHTML = `<div class="operate-view recipes-view"><div class="page-heading"><div><h2>Recipe library</h2><p>${data.recipes.length} structured recipe${data.recipes.length === 1 ? "" : "s"}.</p></div></div><div class="auth-actions recipe-actions">${importButton}${photoButton}${createButton}</div><div class="recipe-filter-row"><label class="field" for="recipe-filter"><span>Filter recipes</span><input class="input" id="recipe-filter" type="search" placeholder="Search by name" aria-label="Filter recipes" value="${escapeHtml(state.recipeQuery)}" /></label><label class="field" for="recipe-sort"><span>Sort</span><select class="select" id="recipe-sort" aria-label="Sort recipes">${sortOptions}</select></label></div><div class="recipe-list" id="recipe-grid">${data.recipes.length ? recipeCardsHtml() : `<div class="empty-state"><div><h3>No recipes yet</h3><p>Import a recipe from a public website or a photo and review it before saving, or create one manually.</p>${canCreate ? `<div class="auth-actions spacer-top">${importButton}${photoButton}${createButton}</div>` : ""}</div></div>`}</div></div>`;
+    content.innerHTML = `<div class="operate-view recipes-view">${kitchenHubTabsMarkup("recipes")}<div class="page-heading"><div><h2>Recipes</h2><p>${data.recipes.length} recipe${data.recipes.length === 1 ? "" : "s"}</p></div></div><div class="auth-actions recipe-actions">${importButton}${photoButton}${createButton}</div><div class="recipe-filter-row"><label class="field" for="recipe-filter"><span>Filter recipes</span><input class="input" id="recipe-filter" type="search" placeholder="Search by name" aria-label="Filter recipes" value="${escapeHtml(state.recipeQuery)}" /></label><label class="field" for="recipe-sort"><span>Sort</span><select class="select" id="recipe-sort" aria-label="Sort recipes">${sortOptions}</select></label></div><div class="recipe-list" id="recipe-grid">${data.recipes.length ? recipeCardsHtml() : `<div class="empty-state"><div><h3>No recipes yet</h3><p>Import a recipe from a website or photo, or create one manually.</p>${canCreate ? `<div class="auth-actions spacer-top">${importButton}${photoButton}${createButton}</div>` : ""}</div></div>`}</div></div>`;
 }
 
 function recipeIngredientFromFood(food, portionId) {
@@ -4958,7 +5046,7 @@ async function renderPlan() {
     const todayChip = weekDays(start).includes(todayDate)
         ? `<button class="button button-secondary button-small" type="button" data-action="plan-jump-today">Today</button>`
         : "";
-    content.innerHTML = `<div class="operate-view plan-view"><div class="page-heading"><div><h2>Week of ${escapeHtml(formatDate(start))}</h2><p>Planned meals stay separate from logged meals.${weekSummary}</p></div><div class="auth-actions">${brainChatLink("meal_plan", "Talk to the AI about this plan")}<button class="button button-primary button-small" type="button" data-action="guided-planner">Guided planner</button><button class="button button-secondary button-small" type="button" data-action="guidance-preferences">Preferences</button>${todayChip}<button class="button button-secondary button-small" data-action="date-week-prev">Previous week</button><button class="button button-secondary button-small" data-action="date-today">This week</button><button class="button button-secondary button-small" data-action="date-week-next">Next week</button></div></div><div class="meal-groups">${weekDays(
+    content.innerHTML = `<div class="operate-view plan-view">${kitchenHubTabsMarkup("plan")}<div class="page-heading"><div><h2>Week of ${escapeHtml(formatDate(start))}</h2>${weekSummary ? `<p>${weekSummary.trim()}</p>` : ""}</div><div class="auth-actions">${brainChatLink("meal_plan", "Talk to the AI about this plan")}<button class="button button-primary button-small" type="button" data-action="guided-planner">Guided planner</button><button class="button button-secondary button-small" type="button" data-action="guidance-preferences">Preferences</button>${todayChip}<button class="button button-secondary button-small" data-action="date-week-prev">Previous week</button><button class="button button-secondary button-small" data-action="date-today">This week</button><button class="button button-secondary button-small" data-action="date-week-next">Next week</button></div></div><div class="meal-groups">${weekDays(
         start,
     )
         .map(
@@ -5038,21 +5126,23 @@ async function openGuidedPlanner() {
     const rows = weekDays(weekStart)
         .map(
             (date) =>
-                `<div class="meal-card guided-plan-row" data-guided-date="${date}"><div class="meal-card-head"><strong>${escapeHtml(formatDate(date, { weekday: true }))}</strong><label class="field"><span>Saved recipe</span><select class="input" name="recipe_choice">${recipeOptions}</select></label></div><div class="form-grid"><label class="field"><span>Meal slot</span><select class="input" name="meal_slot">${mealTypeOptionsHtml(
+                `<details class="item-edit-more guided-plan-row" data-guided-date="${date}"><summary><span>${escapeHtml(formatDate(date, { weekday: true }))}</span></summary><div class="item-edit-drawer"><label class="field"><span>Saved recipe</span><select class="input" name="recipe_choice">${recipeOptions}</select></label><div class="item-edit-grid-2"><label class="field"><span>Meal slot</span><select class="input" name="meal_slot">${mealTypeOptionsHtml(
                     defaultMealType(
                         new Date(),
                         state.bootstrap?.profile?.timezone,
                     ),
-                )}</select></label><label class="field"><span>Servings</span><input class="input" name="servings" type="number" min="0.25" max="50" step="0.25" value="${escapeHtml(context.preferences.servings || 1)}" /></label></div></div>`,
+                )}</select></label><label class="field"><span>Servings</span><input class="input" name="servings" type="number" min="0.25" max="50" step="0.25" value="${escapeHtml(context.preferences.servings || 1)}" /></label></div></div></details>`,
         )
         .join("");
     const existingPlanNote = currentPlan.length
-        ? `<p class="tiny spacer-top">Already scheduled: ${currentPlan.map((meal) => `${escapeHtml(meal.planned_date)} ${escapeHtml(meal.meal_slot || "meal")} — ${escapeHtml(meal.recipe_name)}`).join("; ")}. These stay in place unless you choose to replace a matching slot.</p>`
+        ? `<p class="tiny">Already scheduled: ${currentPlan.map((meal) => `${escapeHtml(meal.planned_date)} ${escapeHtml(meal.meal_slot || "meal")} — ${escapeHtml(meal.recipe_name)}`).join("; ")}</p>`
         : "";
-    openDialog(
-        "Guided weekly plan",
-        `<p>Choose saved recipes for any days, or ask the website model for recipe proposals. Every proposal is checked and its nutrition is resolved by Munch before you review it.</p>${existingPlanNote}<div class="auth-actions spacer-top guided-plan-pref-action"><button class="button button-secondary button-small" type="button" data-action="guidance-preferences">Edit preferences</button></div><form id="guided-plan-form" class="auth-form" data-start="${weekStart}" data-end="${weekEnd}">${scopeSelector}<div class="spacer-top">${rows}</div><label class="check-row spacer-top"><input type="checkbox" name="replace_existing" /><span>Replace existing meals in the date and meal slots I include</span></label><details class="spacer-top"><summary>Temporary plan overrides</summary><p class="tiny">Enable a field to replace its saved preference for this plan only.</p>${["allergies", "excluded_ingredients", "equipment"].map((key) => `<label class="check-row"><input type="checkbox" data-guided-override="${key}" /><span>Override ${key.replaceAll("_", " ")}</span></label><label class="field"><span>${key.replaceAll("_", " ")}</span><input class="input" name="override_${key}" placeholder="Comma-separated list" /></label>`).join("")}</details><label class="field spacer-top"><span>Optional request for recipe variety</span><textarea class="input" name="request" maxlength="800" rows="2" placeholder="For example, include two vegetarian dinners"></textarea></label><div class="auth-actions"><button class="button button-primary" type="submit">Create saved-recipe draft</button><button class="button button-secondary" type="button" data-action="guided-ai-create">Suggest recipes with AI</button></div>${recipes.length ? "" : `<p class="tiny">No saved recipes yet. Use AI suggestions or create recipes in the Recipe library first.</p>`}</form>`,
-    );
+    openSheet({
+        title: "Guided weekly plan",
+        headerActions: `<button class="header-util" type="button" data-action="guidance-preferences">Preferences</button>`,
+        body: `${existingPlanNote}<form id="guided-plan-form" class="auth-form" data-start="${weekStart}" data-end="${weekEnd}">${scopeSelector}<div class="item-accordion-list">${rows}</div><label class="check-row"><input type="checkbox" name="replace_existing" /><span>Replace matching scheduled slots</span></label><details class="item-edit-more"><summary>Temporary overrides</summary><div class="spacer-top">${["allergies", "excluded_ingredients", "equipment"].map((key) => `<label class="check-row"><input type="checkbox" data-guided-override="${key}" /><span>Override ${key.replaceAll("_", " ")}</span></label><label class="field"><span>${key.replaceAll("_", " ")}</span><input class="input" name="override_${key}" placeholder="Comma-separated" /></label>`).join("")}</div></details><label class="field"><span>Optional request for AI</span><textarea class="input" name="request" maxlength="800" rows="2" placeholder="e.g. include two vegetarian dinners"></textarea></label>${recipes.length ? "" : `<p class="tiny">No saved recipes yet — use AI suggestions or add recipes in Kitchen → Recipes.</p>`}</form>`,
+        footer: `<button class="button button-secondary button-small" type="button" data-action="guided-ai-create">Suggest with AI</button><button class="button button-primary button-small" type="submit" form="guided-plan-form">Create draft</button>`,
+    });
 }
 
 function selectedGuidedSavedItems(form) {
@@ -5784,7 +5874,7 @@ async function renderGroceries() {
             return `<section class="panel grocery-list" data-grocery-scope="${list.scope}"><div class="panel-title"><div><h3>${list.scope === "household" ? "Household list" : "Personal list"}</h3><span>${list.scope === "household" && data.permissions?.householdRole ? `${escapeHtml(data.permissions.householdRole)} · ` : ""}<span class="grocery-list-counts">${list.items.length} items · ${purchasedCount} checked</span></span></div><div class="auth-actions grocery-list-actions">${listAddButton}${editable && purchasedCount ? `<button class="button button-quiet button-small" type="button" data-action="clear-purchased" data-scope="${list.scope}" data-count="${purchasedCount}">Clear purchased</button>` : ""}</div></div>${list.items.length ? groupedItems : `<div class="empty-state"><div><h3>The list is empty</h3><p>Add an item manually or ask your AI assistant to record an explicit shopping need.</p>${editable ? `<div class="auth-actions spacer-top"><button class="button button-primary button-small" type="button" data-action="add-grocery" data-scope="${list.scope}">Add item</button></div>` : ""}</div></div>`}</section>`;
         })
         .join("");
-    content.innerHTML = `<div class="operate-view groceries-view"><div class="page-heading"><div><h2>Groceries${state.shortfall?.items?.length ? `<button class="shortfall-badge" type="button" data-action="shortfall-open" aria-label="Short for this week — view the rundown">!</button>` : ""}</h2><p>Explicit lists only.<span class="grocery-total-counts">${listSummary}</span></p>${state.shoppingMode ? `<p class="shopping-mode-caption">Bigger targets, distractions hidden — for checking off in the store</p>` : ""}</div><div class="auth-actions"><button class="button button-secondary button-small" type="button" data-action="shopping-mode" aria-pressed="${state.shoppingMode ? "true" : "false"}">${state.shoppingMode ? "Exit shopping mode" : "Shopping mode"}</button></div></div>${lists || `<section class="panel"><div class="empty-state"><div><h3>No grocery lists</h3><p>Grocery lists are not available for this account.</p></div></div></section>`}</div>`;
+    content.innerHTML = `<div class="operate-view groceries-view"><div class="page-heading"><div><h2>Groceries${state.shortfall?.items?.length ? `<button class="shortfall-badge" type="button" data-action="shortfall-open" aria-label="Short for this week — view the rundown">!</button>` : ""}</h2>${listSummary ? `<p><span class="grocery-total-counts">${listSummary.trim()}</span></p>` : ""}${state.shoppingMode ? `<p class="shopping-mode-caption">Shopping mode · larger tap targets</p>` : ""}</div><div class="auth-actions"><button class="button button-secondary button-small" type="button" data-action="shopping-mode" aria-pressed="${state.shoppingMode ? "true" : "false"}">${state.shoppingMode ? "Exit shopping mode" : "Shopping mode"}</button></div></div>${lists || `<section class="panel"><div class="empty-state"><div><h3>No grocery lists</h3><p>Grocery lists are not available for this account.</p></div></div></section>`}</div>`;
 }
 
 function cookCardActionsMarkup(cook) {
@@ -5888,7 +5978,7 @@ async function renderCooks() {
           : active.length
             ? '<p class="cook-none-line">No finished cooks yet.</p>'
             : '<div class="empty-state"><div><h3>No cooks yet</h3><p>Start before cooking, add a photo and message while cooking, or record a past attempt.</p><button class="button button-primary button-small spacer-top" type="button" data-action="new-cook">Start your first cook</button></div></div>';
-    content.innerHTML = `<div class="operate-view cooks-view"><div class="page-heading"><div><h2>Cooks</h2></div><div class="auth-actions"><button class="button button-primary button-small" type="button" data-action="new-cook">Start cook</button><button class="button button-secondary button-small" type="button" data-action="compare-cooks">Compare selected</button></div></div>${activeMarkup}<section class="panel cook-search-panel"><form id="cook-search-form" class="cook-search-form"><div class="cook-search-row"><label class="field cook-search-query"><span>Search history</span><input class="input" name="query" type="search" value="${escapeHtml(state.cookQuery)}" placeholder="Search wings, notes, updates…" autocomplete="off" /></label><button class="button button-primary button-small" type="submit">Search history</button></div><details class="cook-filters"${hasFilters ? " open" : ""}><summary>Filters${[filters.dish, filters.method, filters.flavor, filters.dateFrom, filters.dateTo].filter(Boolean).length + (filters.status !== "all" ? 1 : 0) ? ` · ${[filters.dish, filters.method, filters.flavor, filters.dateFrom, filters.dateTo].filter(Boolean).length + (filters.status !== "all" ? 1 : 0)} set` : ""}</summary><div class="cook-filter-grid"><label class="field"><span>Dish</span><input class="input" name="dish" value="${escapeHtml(filters.dish)}" placeholder="Dish" /></label><label class="field"><span>Method</span><input class="input" name="method" value="${escapeHtml(filters.method)}" placeholder="Method" /></label><label class="field"><span>Flavor / seasoning</span><input class="input" name="flavor" value="${escapeHtml(filters.flavor)}" placeholder="Flavor / seasoning" /></label><label class="field"><span>Status</span><select name="status" aria-label="Cook status"><option value="all" ${filters.status === "all" ? "selected" : ""}>All statuses</option><option value="active" ${filters.status === "active" ? "selected" : ""}>Active</option><option value="finished" ${filters.status === "finished" ? "selected" : ""}>Finished</option></select></label><label class="field"><span>From</span><input class="input" name="date_from" type="date" value="${escapeHtml(filters.dateFrom)}" /></label><label class="field"><span>To</span><input class="input" name="date_to" type="date" value="${escapeHtml(filters.dateTo)}" /></label></div></details>${hasFilters ? '<div class="auth-actions cook-search-actions"><button class="button button-quiet button-small" type="button" data-action="clear-cook-search">Clear search</button></div>' : ""}<p class="tiny cook-search-note">Searches cook history directly, including original updates, timeline notes, results, dish labels, seasoning, method, and date.</p></form></section><section class="panel"><div class="panel-title"><div><h3>${hasFilters ? "Matching history" : "Recent history"}</h3><span>${cooks.length} cook${cooks.length === 1 ? "" : "s"}</span></div></div>${historyMarkup}</section></div>`;
+    content.innerHTML = `<div class="operate-view cooks-view">${kitchenHubTabsMarkup("cooks")}<div class="page-heading"><div><h2>Cooks</h2></div><div class="auth-actions"><button class="button button-primary button-small" type="button" data-action="new-cook">Start cook</button><button class="button button-secondary button-small" type="button" data-action="compare-cooks">Compare selected</button></div></div>${activeMarkup}<section class="panel cook-search-panel"><form id="cook-search-form" class="cook-search-form"><div class="cook-search-row"><label class="field cook-search-query"><span>Search history</span><input class="input" name="query" type="search" value="${escapeHtml(state.cookQuery)}" placeholder="Search wings, notes, updates…" autocomplete="off" /></label><button class="button button-primary button-small" type="submit">Search history</button></div><details class="cook-filters"${hasFilters ? " open" : ""}><summary>Filters${[filters.dish, filters.method, filters.flavor, filters.dateFrom, filters.dateTo].filter(Boolean).length + (filters.status !== "all" ? 1 : 0) ? ` · ${[filters.dish, filters.method, filters.flavor, filters.dateFrom, filters.dateTo].filter(Boolean).length + (filters.status !== "all" ? 1 : 0)} set` : ""}</summary><div class="cook-filter-grid"><label class="field"><span>Dish</span><input class="input" name="dish" value="${escapeHtml(filters.dish)}" placeholder="Dish" /></label><label class="field"><span>Method</span><input class="input" name="method" value="${escapeHtml(filters.method)}" placeholder="Method" /></label><label class="field"><span>Flavor / seasoning</span><input class="input" name="flavor" value="${escapeHtml(filters.flavor)}" placeholder="Flavor / seasoning" /></label><label class="field"><span>Status</span><select name="status" aria-label="Cook status"><option value="all" ${filters.status === "all" ? "selected" : ""}>All statuses</option><option value="active" ${filters.status === "active" ? "selected" : ""}>Active</option><option value="finished" ${filters.status === "finished" ? "selected" : ""}>Finished</option></select></label><label class="field"><span>From</span><input class="input" name="date_from" type="date" value="${escapeHtml(filters.dateFrom)}" /></label><label class="field"><span>To</span><input class="input" name="date_to" type="date" value="${escapeHtml(filters.dateTo)}" /></label></div></details>${hasFilters ? '<div class="auth-actions cook-search-actions"><button class="button button-quiet button-small" type="button" data-action="clear-cook-search">Clear search</button></div>' : ""}</form></section><section class="panel"><div class="panel-title"><div><h3>${hasFilters ? "Matching history" : "Recent history"}</h3><span>${cooks.length} cook${cooks.length === 1 ? "" : "s"}</span></div></div>${historyMarkup}</section></div>`;
 }
 
 function cookDishFormMarkup() {
@@ -6171,19 +6261,95 @@ function cookDetailMarkup(detail) {
               .join("") +
           "</details>"
         : "";
-    return `<div class="cook-detail-view"><div class="cook-detail-head"><div><p class="section-kicker">${escapeHtml(cook.status === "active" ? "Active cook" : "Completed cook")}</p><h2>${escapeHtml(cook.title)}</h2><p class="tiny">${escapeHtml(formatDate(cook.cook_date, { year: true }))} · ${escapeHtml(cook.timezone)} · version ${number(cook.version)}</p></div><div class="auth-actions cook-actions" data-cook-actions data-context="detail" data-id="${escapeHtml(cook.id)}" data-status="${escapeHtml(cook.status)}">${cookDetailActionsMarkup(cook)}</div></div>${cook.original_message ? '<details class="cook-original"><summary>Original context</summary><p>' + escapeHtml(cook.original_message) + "</p></details>" : ""}${cookModeMarkup(detail)}${cook.status === "active" ? cookUpdateStripMarkup(cook) : ""}<section class="cook-detail-section"><div class="panel-title"><div><h3>Dishes</h3><span>${detail.dishes.length} recorded</span></div></div><div class="cook-dishes">${dishes}</div></section><section class="cook-detail-section"><div class="panel-title"><div><h3>Photos</h3><span>${detail.media.length} saved</span></div></div>${photoMarkup}</section><section class="cook-detail-section"><div class="panel-title"><div><h3>Timeline</h3><span>${detail.events.length} event${detail.events.length === 1 ? "" : "s"}</span></div></div>${cookTimelineMarkup(detail)}</section>${cook.status === "active" ? "" : `<section class="cook-detail-section"><div class="panel-title"><div><h3>Record an update</h3><span>One message can add multiple events and photos.</span></div></div>${cookUpdateFormMarkup(cook)}</section>`}<section class="cook-detail-section"><div class="panel-title"><div><h3>Result</h3><span>User observations stay separate from suggestions.</span></div></div><form id="cook-outcome-form" class="auth-form" data-id="${escapeHtml(cook.id)}" data-version="${escapeHtml(outcome?.version || "")}"><label class="field"><span>Feedback</span><textarea name="written_feedback" rows="3" maxlength="20000" placeholder="What did it taste and feel like?">${escapeHtml(outcome?.written_feedback || "")}</textarea></label><div class="meal-composer-grid"><label class="field"><span>Overall assessment (1–5)</span><input name="overall_assessment" type="number" min="1" max="5" step="0.1" value="${escapeHtml(outcome?.overall_assessment || "")}" /></label><label class="field"><span>Characteristics JSON</span><input name="characteristics" value="${escapeHtml(JSON.stringify(outcome?.characteristics || {}))}" placeholder='{"smoke_intensity":"medium"}' /></label></div><label class="field"><span>What worked</span><textarea name="worked" rows="2" maxlength="10000">${escapeHtml(outcome?.worked || "")}</textarea></label><label class="field"><span>What disappointed you</span><textarea name="disappointed" rows="2" maxlength="10000">${escapeHtml(outcome?.disappointed || "")}</textarea></label><label class="field"><span>Change next time</span><textarea name="next_time_notes" rows="2" maxlength="10000">${escapeHtml(outcome?.next_time_notes || "")}</textarea></label><label class="checkbox-row"><input name="is_preferred" type="checkbox" ${outcome?.is_preferred ? "checked" : ""} /> Preferred attempt</label><button class="button button-primary" type="submit">Save result</button></form></section><section class="cook-detail-section"><div class="auth-actions"><button class="button button-secondary button-small" type="button" data-action="cook-recipe-draft" data-id="${escapeHtml(cook.id)}">Save as recipe</button><button class="button button-secondary button-small" type="button" data-action="set-preferred-cook" data-id="${escapeHtml(cook.id)}">Choose preferred attempt</button></div>${updateMarkup}</section></div>`;
+    const charLines = Object.entries(outcome?.characteristics || {})
+        .map(([k, v]) => `${k.replaceAll("_", " ")}: ${v}`)
+        .join("\n");
+    return `<div class="cook-detail-view"><div class="cook-detail-head"><div class="auth-actions cook-actions" data-cook-actions data-context="detail" data-id="${escapeHtml(cook.id)}" data-status="${escapeHtml(cook.status)}">${cookDetailActionsMarkup(cook)}</div></div>${cook.original_message ? '<details class="cook-original"><summary>Original context</summary><p>' + escapeHtml(cook.original_message) + "</p></details>" : ""}<div data-cook-pane="timeline">${cookModeMarkup(detail)}${cook.status === "active" ? cookUpdateStripMarkup(cook) : ""}<section class="cook-detail-section"><div class="panel-title"><div><h3>Timeline</h3><span>${detail.events.length} event${detail.events.length === 1 ? "" : "s"}</span></div></div>${cookTimelineMarkup(detail)}</section>${cook.status === "active" ? "" : `<section class="cook-detail-section"><div class="panel-title"><div><h3>Record an update</h3></div></div>${cookUpdateFormMarkup(cook)}</section>`}${updateMarkup}</div><div data-cook-pane="dishes" hidden><section class="cook-detail-section"><div class="panel-title"><div><h3>Dishes</h3><span>${detail.dishes.length} recorded</span></div></div><div class="cook-dishes">${dishes}</div></section><section class="cook-detail-section"><div class="panel-title"><div><h3>Photos</h3><span>${detail.media.length} saved</span></div></div>${photoMarkup}</section></div><div data-cook-pane="result" hidden><section class="cook-detail-section"><form id="cook-outcome-form" class="auth-form" data-id="${escapeHtml(cook.id)}" data-version="${escapeHtml(outcome?.version || "")}"><label class="field"><span>Feedback</span><textarea name="written_feedback" rows="3" maxlength="20000" placeholder="What did it taste and feel like?">${escapeHtml(outcome?.written_feedback || "")}</textarea></label><div class="item-edit-grid-2"><label class="field"><span>Overall assessment (1–5)</span><input name="overall_assessment" type="number" min="1" max="5" step="0.1" value="${escapeHtml(outcome?.overall_assessment || "")}" /></label><label class="checkbox-row" style="align-self:end"><input name="is_preferred" type="checkbox" ${outcome?.is_preferred ? "checked" : ""} /> Preferred attempt</label></div><label class="field"><span>Notes by trait (one per line, e.g. Smoke: medium)</span><textarea name="characteristics" rows="2" maxlength="4000" placeholder="Smoke: medium\nCrust: crisp">${escapeHtml(charLines)}</textarea></label><label class="field"><span>What worked</span><textarea name="worked" rows="2" maxlength="10000">${escapeHtml(outcome?.worked || "")}</textarea></label><label class="field"><span>What disappointed you</span><textarea name="disappointed" rows="2" maxlength="10000">${escapeHtml(outcome?.disappointed || "")}</textarea></label><label class="field"><span>Change next time</span><textarea name="next_time_notes" rows="2" maxlength="10000">${escapeHtml(outcome?.next_time_notes || "")}</textarea></label><div class="auth-actions"><button class="button button-primary" type="submit">Save result</button><button class="button button-secondary button-small" type="button" data-action="cook-recipe-draft" data-id="${escapeHtml(cook.id)}">Save as recipe</button><button class="button button-secondary button-small" type="button" data-action="set-preferred-cook" data-id="${escapeHtml(cook.id)}">Set preferred</button></div></form></section></div></div>`;
+}
+
+function formatCookIngredientsLines(items) {
+    return (Array.isArray(items) ? items : [])
+        .map((item) => {
+            if (typeof item === "string") return item;
+            if (!item || typeof item !== "object") return "";
+            const qty = item.quantity != null ? String(item.quantity) : "";
+            const unit = item.unit ? String(item.unit) : "";
+            const name = item.name ? String(item.name) : "";
+            return [qty, unit, name].filter(Boolean).join(" ").trim();
+        })
+        .filter(Boolean)
+        .join("\n");
+}
+
+function parseCookIngredientsInput(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return [];
+    if (text.startsWith("[")) {
+        try {
+            const parsed = JSON.parse(text);
+            if (Array.isArray(parsed)) return parsed;
+        } catch {
+            // fall through to line parser
+        }
+    }
+    return text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((name) => ({ name }));
+}
+
+function parseCookCharacteristicsInput(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return {};
+    if (text.startsWith("{")) {
+        try {
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+                return parsed;
+        } catch {
+            // fall through to line parser
+        }
+    }
+    const out = {};
+    for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const sep = trimmed.indexOf(":");
+        if (sep > 0) {
+            const key = trimmed
+                .slice(0, sep)
+                .trim()
+                .toLowerCase()
+                .replace(/\s+/g, "_");
+            const val = trimmed.slice(sep + 1).trim();
+            if (key && val) out[key] = val;
+        } else {
+            out[trimmed.toLowerCase().replace(/\s+/g, "_")] = true;
+        }
+    }
+    return out;
 }
 
 function openCookDishEditor(dish, cookId, cookVersion) {
-    openDialog(
-        "Edit cook dish",
-        `<form id="cook-dish-edit-form" class="auth-form" data-id="${escapeHtml(dish.id)}" data-cook-id="${escapeHtml(cookId)}" data-cook-version="${escapeHtml(cookVersion)}"><p>Update the actual dish and labels without changing a linked recipe revision.</p><label class="field"><span>Dish name</span><input name="name" maxlength="200" value="${escapeHtml(dish.name)}" required /></label><div class="meal-composer-grid"><label class="field"><span>Method</span><input name="method" maxlength="500" value="${escapeHtml(dish.method || "")}" /></label><label class="field"><span>Flavor</span><input name="flavor" maxlength="500" value="${escapeHtml(dish.flavor || "")}" /></label><label class="field"><span>Cut / ingredient</span><input name="ingredient_or_cut" maxlength="500" value="${escapeHtml(dish.ingredient_or_cut || "")}" /></label><label class="field"><span>Equipment</span><input name="equipment" maxlength="500" value="${escapeHtml(dish.equipment || "")}" /></label></div><label class="field"><span>Dish notes</span><textarea name="notes" rows="3" maxlength="20000">${escapeHtml(dish.notes || "")}</textarea></label><label class="field"><span>Actual ingredients JSON</span><textarea name="actual_ingredients" rows="6" maxlength="20000">${escapeHtml(JSON.stringify(dish.actual_ingredients || [], null, 2))}</textarea></label><button class="button button-primary" type="submit">Save dish</button></form>`,
-    );
+    const ingredientLines = formatCookIngredientsLines(dish.actual_ingredients);
+    openSheet({
+        title: "Edit cook dish",
+        body: `<form id="cook-dish-edit-form" class="auth-form" data-id="${escapeHtml(dish.id)}" data-cook-id="${escapeHtml(cookId)}" data-cook-version="${escapeHtml(cookVersion)}"><label class="field"><span>Dish name</span><input name="name" maxlength="200" value="${escapeHtml(dish.name)}" required /></label><div class="item-edit-grid-2"><label class="field"><span>Method</span><input name="method" maxlength="500" value="${escapeHtml(dish.method || "")}" /></label><label class="field"><span>Flavor</span><input name="flavor" maxlength="500" value="${escapeHtml(dish.flavor || "")}" /></label><label class="field"><span>Cut / ingredient</span><input name="ingredient_or_cut" maxlength="500" value="${escapeHtml(dish.ingredient_or_cut || "")}" /></label><label class="field"><span>Equipment</span><input name="equipment" maxlength="500" value="${escapeHtml(dish.equipment || "")}" /></label></div><label class="field"><span>Dish notes</span><textarea name="notes" rows="2" maxlength="20000">${escapeHtml(dish.notes || "")}</textarea></label><label class="field"><span>Actual ingredients (one per line)</span><textarea name="actual_ingredients" rows="5" maxlength="20000" placeholder="2 lb chicken wings\n1 tbsp olive oil">${escapeHtml(ingredientLines)}</textarea></label></form>`,
+        footer: `<button class="button button-quiet button-small" type="button" data-action="close-dialog">Cancel</button><button class="button button-primary button-small" type="submit" form="cook-dish-edit-form">Save dish</button>`,
+    });
 }
 
 async function openCook(id) {
     const detail = await api("/api/app/cooks/" + encodeURIComponent(id));
-    openDialog(detail.cook.title, cookDetailMarkup(detail));
+    const cook = detail.cook;
+    const tabs = `<div class="sheet-tabs" role="tablist"><button class="sheet-tab is-active" type="button" role="tab" aria-selected="true" data-action="cook-tab" data-tab="timeline">Timeline</button><button class="sheet-tab" type="button" role="tab" aria-selected="false" data-action="cook-tab" data-tab="dishes">Dishes &amp; Photos</button><button class="sheet-tab" type="button" role="tab" aria-selected="false" data-action="cook-tab" data-tab="result">Result</button></div>`;
+    openSheet({
+        title: cook.title,
+        subtitle: `${escapeHtml(cook.status === "active" ? "Active cook" : "Completed cook")} · ${escapeHtml(formatDate(cook.cook_date, { year: true }))}`,
+        tabs,
+        body: cookDetailMarkup(detail),
+    });
 }
 
 function openCookEdit(cook) {
@@ -6672,6 +6838,18 @@ async function renderRoute() {
             recipes: renderRecipes,
             cooks: renderCooks,
             plan: renderPlan,
+            pantry: () =>
+                renderPantryView({
+                    content,
+                    openSheet,
+                    closeDialog: closeAppDialog,
+                    toast,
+                    kitchenTabs: kitchenHubTabsMarkup("pantry"),
+                    brainLink: brainChatLink(
+                        "pantry",
+                        "Cook from what's here — talk to the AI about your pantry",
+                    ),
+                }),
             groceries: renderGroceries,
             chat: renderChat,
             more: () => renderAccountRoute("more", accountContext()),
@@ -6701,14 +6879,14 @@ async function renderRoute() {
             const noticeModule = takeModuleOffNotice();
             if (noticeModule) toast(moduleOffNotice(noticeModule));
         }
-        if (state.route === "today" || state.route === "log") {
+        if (state.route === "today") {
             const actions = content.querySelector(
                 ".page-heading .auth-actions",
             );
             if (actions && !actions.querySelector('[data-action="add-meal"]')) {
                 actions.insertAdjacentHTML(
                     "afterbegin",
-                    '<button class="button button-primary button-small" data-action="add-meal">Add meal</button><button class="button button-secondary button-small" data-action="log-by-photo">Log by photo</button><button class="button button-secondary button-small" data-action="start-meal-draft">Start draft</button>',
+                    '<button class="button button-primary button-small" data-action="add-meal">Log meal</button><button class="button button-secondary button-small" data-action="log-by-photo">Photo</button>',
                 );
             }
         }
@@ -6720,14 +6898,6 @@ async function renderRoute() {
 }
 
 function navigate(href) {
-    // Pantry has its own server-rendered shell and script bundle.
-    if (
-        new URL(href, location.origin).pathname.replace(/\/$/, "") ===
-        "/app/pantry"
-    ) {
-        location.href = href;
-        return;
-    }
     history.pushState({}, "", href);
     renderRoute();
 }
@@ -6744,7 +6914,9 @@ function findMeal(id) {
     const fromData = mealDescriptionsById.get(String(id));
     if (fromData) return fromData;
     const card = document.querySelector(`[data-meal-id="${CSS.escape(id)}"]`);
-    return card ? card.querySelector("h4")?.textContent || "Meal" : "Meal";
+    return card
+        ? card.querySelector(".meal-summary-name, h4")?.textContent || "Meal"
+        : "Meal";
 }
 
 function openDialog(title, body, actions = "", headerActions = "") {
@@ -6758,6 +6930,34 @@ function openDialog(title, body, actions = "", headerActions = "") {
         ? `<div class="panel-title"><h2 style="font-size:1.6rem">${escapeHtml(title)}</h2><div class="sheet-actions">${headerActions}<button class="button button-quiet button-small dialog-close" type="button" data-action="close-dialog" aria-label="Close">Close</button></div></div>`
         : `<div class="panel-title"><h2 style="font-size:1.6rem">${escapeHtml(title)}</h2><button class="button button-quiet button-small dialog-close" type="button" data-action="close-dialog" aria-label="Close">Close</button></div>`;
     dialog.innerHTML = `<div class="auth-card" style="min-width:min(92vw,520px);max-height:85vh;overflow:auto">${header}${body}${actions}</div>`;
+    if (!dialog.open) dialog.showModal();
+}
+
+/**
+ * Structured Sheet Frame (DESIGN.md amended 2026-11-29):
+ * pinned header (title, optional subtitle, utility actions, optional
+ * .sheet-tabs), independently scrolling .sheet-body, and optional
+ * pinned .sheet-footer. Keeps navigation and save controls reachable
+ * without scrolling through long forms.
+ */
+function openSheet({
+    title,
+    subtitle = "",
+    headerActions = "",
+    tabs = "",
+    body = "",
+    footer = "",
+    cardClass = "",
+}) {
+    window.clearTimeout(dialogCloseTimer);
+    dialog.classList.remove("is-closing");
+    const subHtml = subtitle
+        ? `<p class="sheet-head-sub">${subtitle}</p>`
+        : "";
+    const footerHtml = footer
+        ? `<div class="sheet-footer">${footer}</div>`
+        : "";
+    dialog.innerHTML = `<div class="auth-card sheet-card${cardClass ? ` ${cardClass}` : ""}"><div class="sheet-head"><div class="sheet-head-row"><div class="sheet-head-title"><h2>${escapeHtml(title)}</h2>${subHtml}</div><div class="sheet-head-utils">${headerActions}<button class="button button-quiet button-small dialog-close" type="button" data-action="close-dialog" aria-label="Close">Close</button></div></div>${tabs}</div><div class="sheet-body">${body}</div>${footerHtml}</div>`;
     if (!dialog.open) dialog.showModal();
 }
 
@@ -9141,6 +9341,8 @@ function mealComposerDayTotals() {
 }
 
 function updateMealComposerStrip() {
+    const countEl = document.getElementById("meal-composer-count");
+    if (countEl) countEl.textContent = String(mealComposer.items.length);
     const totalsEl = document.getElementById("meal-composer-totals");
     if (!totalsEl) return;
     const totals = mealComposerTotals();
@@ -9728,9 +9930,11 @@ function openMealComposer() {
     // totals strip, and Log food rides in a sticky bottom bar.
     openDialog(
         "Add meal",
-        `<button class="meal-composer-strip" type="button" data-action="open-composer-breakdown" aria-label="Meal totals — view breakdown" aria-expanded="false" aria-controls="meal-composer-breakdown"><span class="meal-composer-strip-totals" id="meal-composer-totals">0 kcal · P 0 g · C 0 g · F 0 g</span><span class="meal-composer-strip-delta" id="meal-composer-delta"></span></button><div id="meal-composer-breakdown" class="meal-composer-breakdown" hidden></div><form id="meal-form" class="auth-form"><input type="hidden" name="logged_at" value="${escapeHtml(`${state.date}T12:00:00.000Z`)}" /><label class="field"><span>Meal type</span><select name="meal_type">${mealTypeOptionsHtml(
+        `<button class="meal-composer-strip" type="button" data-action="open-composer-breakdown" aria-label="Meal totals — view breakdown" aria-expanded="false" aria-controls="meal-composer-breakdown"><span class="meal-composer-strip-totals" id="meal-composer-totals">0 kcal · P 0 g · C 0 g · F 0 g</span><span class="meal-composer-strip-delta" id="meal-composer-delta"></span></button><div id="meal-composer-breakdown" class="meal-composer-breakdown" hidden></div><div class="sheet-tabs" role="tablist"><button class="sheet-tab is-active" type="button" role="tab" aria-selected="true" data-action="composer-tab" data-tab="find">Find foods</button><button class="sheet-tab" type="button" role="tab" aria-selected="false" data-action="composer-tab" data-tab="selected">Selected <span class="sheet-tab-count" id="meal-composer-count">${mealComposer.items.length}</span></button></div><form id="meal-form" class="auth-form spacer-top"><input type="hidden" name="logged_at" value="${escapeHtml(`${state.date}T12:00:00.000Z`)}" /><label class="field"><span>Meal type</span><select name="meal_type">${mealTypeOptionsHtml(
             initialMealType,
-        )}</select></label>${pantryField}<section class="meal-composer-search"><div class="panel-title"><h3>Find foods</h3><span>Verified, saved, and recent</span></div><div id="meal-usuals" class="meal-usuals" hidden></div><div class="meal-composer-search-row meal-composer-search-row-slim"><input class="input" id="meal-food-search" type="search" placeholder="Search oats, yogurt, chicken…" autocomplete="off" /><button class="button button-secondary meal-scan-button" type="button" data-action="scan-food-barcode" aria-label="Scan barcode" title="Scan barcode"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7.5 8v8M11 8v8M14 8v8M17 8v8"/></svg></button></div><div id="meal-food-results" class="meal-food-results"></div></section><section><div class="panel-title"><h3>Selected foods</h3><div class="auth-actions"><button class="button button-quiet button-small" type="button" data-action="clear-meal-composer" id="meal-composer-clear"${restored ? "" : " hidden"}>Clear draft</button><button class="button button-secondary button-small" type="button" data-action="add-manual-food">Add manual food</button></div></div><div id="meal-selected-items" class="meal-selected-items"></div></section><label class="field"><span>Notes</span><textarea name="notes" rows="2" maxlength="4000" placeholder="Optional">${escapeHtml(initialNotes)}</textarea></label><div class="composer-sticky-bar"><button class="button button-primary" type="submit">Log food</button></div></form>`,
+        )}</select></label>${pantryField}<section class="meal-composer-search" data-composer-pane="find"><div class="panel-title"><h3>Find foods</h3><span>Verified, saved, and recent</span></div><div id="meal-usuals" class="meal-usuals" hidden></div><div class="meal-composer-search-row meal-composer-search-row-slim"><input class="input" id="meal-food-search" type="search" placeholder="Search oats, yogurt, chicken…" autocomplete="off" /><button class="button button-secondary meal-scan-button" type="button" data-action="scan-food-barcode" aria-label="Scan barcode" title="Scan barcode"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7.5 8v8M11 8v8M14 8v8M17 8v8"/></svg></button></div><div id="meal-food-results" class="meal-food-results"></div></section><section data-composer-pane="selected" hidden><div class="panel-title"><h3>Selected foods</h3><div class="auth-actions"><button class="button button-quiet button-small" type="button" data-action="clear-meal-composer" id="meal-composer-clear"${restored ? "" : " hidden"}>Clear draft</button><button class="button button-secondary button-small" type="button" data-action="add-manual-food">Add manual food</button></div></div><div id="meal-selected-items" class="meal-selected-items"></div><label class="field spacer-top"><span>Notes</span><textarea name="notes" rows="2" maxlength="4000" placeholder="Optional">${escapeHtml(initialNotes)}</textarea></label></section><div class="composer-sticky-bar"><button class="button button-primary" type="submit">Log food</button></div></form>`,
+        "",
+        `<button class="header-util" type="button" data-action="start-meal-draft">Start draft</button>`,
     );
     renderMealComposerItems();
     // globalThis form (not window.clearTimeout): this function is
@@ -9751,51 +9955,391 @@ function openMealDraftComposer() {
     );
 }
 
-async function editMeal(id) {
-    // Fallback simple editor (the patches module's richer editor
-    // normally wins the data-action). UX fix wave F7: the meal-type
-    // select must open on the meal's ACTUAL type — it previously had
-    // no preselected option, so saving silently retyped the meal to
-    // breakfast. The type comes from the render-time data cache,
-    // never from the DOM.
-    const card = document.querySelector(`[data-meal-id="${CSS.escape(id)}"]`);
-    const description = card?.querySelector("h4")?.textContent || "";
-    const mealType = mealTypesById.get(String(id)) || "";
-    const typeOptions = ["breakfast", "lunch", "dinner", "snack"]
-        .map(
-            (option) =>
-                `<option${option === mealType ? " selected" : ""}>${option}</option>`,
-        )
-        .join("");
-    openDialog(
-        "Edit meal",
-        `<form id="edit-meal-form" class="auth-form" data-id="${escapeHtml(id)}"><label class="field"><span>Description</span><textarea name="description" rows="4" required>${escapeHtml(description)}</textarea></label><label class="field"><span>Meal type</span><select name="meal_type">${typeOptions}</select></label><button class="button button-primary" type="submit">Save meal</button></form>`,
-    );
+// =====================================================================
+// Unified Meal Sheet (2026-11-29 UX & Anti-Scroll Architecture)
+// Replaces both the read-only openMealDetails and the legacy
+// app-patches.js showMealEditor mega-form. Zero open inputs by default:
+// tapping an item expands only that item's editor; meal metadata sits
+// behind an inline Edit info toggle; Add/Replace food opens on demand.
+// =====================================================================
+const MEAL_SHEET_PRIMARY_NUTRIENTS = [
+    ["calories", "Calories"],
+    ["protein_g", "Protein (g)"],
+    ["carbs_g", "Carbs (g)"],
+    ["fat_g", "Fat (g)"],
+];
+
+const MEAL_SHEET_EXTRA_NUTRIENTS = [
+    ["fiber_g", "Fiber (g)"],
+    ["sugar_g", "Sugar (g)"],
+    ["sodium_mg", "Sodium (mg)"],
+    ["alcohol_g", "Alcohol (g)"],
+];
+
+const MEAL_SHEET_ALL_NUTRIENTS = [
+    ...MEAL_SHEET_PRIMARY_NUTRIENTS,
+    ...MEAL_SHEET_EXTRA_NUTRIENTS,
+];
+
+const mealSheet = {
+    mealId: null,
+    meal: null,
+    expandedItemId: null,
+    editingMeta: false,
+    pickerMode: null, // null | "add" | "replace"
+    pickerTab: "search", // "search" | "manual"
+    replaceItemId: null,
+    replaceItemName: "",
+    options: new Map(),
+    searchTimer: null,
+    searchSeq: 0,
+    searchController: null,
+};
+
+function mealSheetDateTimeValue(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    const pad = (part) => String(part).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-async function openMealDetails(id) {
+function mealSheetSourceLabel(item) {
+    if (item.sourceType === "usda") return "USDA FoodData Central";
+    if (item.sourceType === "open_food_facts") return "Open Food Facts";
+    if (item.sourceType === "published_restaurant")
+        return "Published restaurant";
+    if (item.sourceType === "saved_food") return "Saved food";
+    if (item.sourceType === "past_meal") return "Recent meal";
+    if (item.sourceType === "model_estimate") return "Photo estimate";
+    if (
+        item.sourceType === "user_supplied" &&
+        item.sourceSnapshot?.resolution_layer === "external_web"
+    ) {
+        return item.provider
+            ? `External web · ${item.provider.replaceAll("_", " ")}`
+            : "External web";
+    }
+    if (item.sourceType === "user_supplied") return "Manual entry";
+    return item.provider || item.sourceType || "Source recorded";
+}
+
+function mealSheetNutrientInput(name, label, value) {
+    const serialized = value == null ? "" : String(value);
+    return `<label class="field"><span>${escapeHtml(label)}</span><input name="${escapeHtml(name)}" data-sheet-nutrient="${escapeHtml(name)}" type="number" min="0" step="0.1" value="${escapeHtml(serialized)}" data-original="${escapeHtml(serialized)}" data-base="${escapeHtml(serialized)}" /></label>`;
+}
+
+function mealSheetItemDrawerMarkup(meal, item) {
+    const n = item.nutrients || {};
+    const confidence = confidenceLabel(item.confidence);
+    const sourceLine = `${mealSheetSourceLabel(item)}${confidence ? ` · ${confidence}` : ""}`;
+    const primaryInputs = MEAL_SHEET_PRIMARY_NUTRIENTS.map(([key, label]) =>
+        mealSheetNutrientInput(key, label, n[key]),
+    ).join("");
+    const extraInputs = MEAL_SHEET_EXTRA_NUTRIENTS.map(([key, label]) =>
+        mealSheetNutrientInput(key, label, n[key]),
+    ).join("");
+    const baseQty =
+        item.quantity != null && Number(item.quantity) > 0
+            ? String(item.quantity)
+            : "";
+    return `<form class="item-edit-drawer" data-meal-sheet-item-form data-meal-id="${escapeHtml(meal.id)}" data-item-id="${escapeHtml(item.id)}" data-base-quantity="${escapeHtml(baseQty)}"><div class="item-edit-grid-2"><label class="field" style="grid-column:1/-1"><span>Food name</span><input name="name" value="${escapeHtml(item.name)}" data-original="${escapeHtml(item.name)}" required /></label><label class="field"><span>Quantity</span><input name="quantity" data-meal-sheet-qty type="number" min="0.01" step="0.01" value="${escapeHtml(item.quantity ?? "")}" placeholder="1" /></label><label class="field"><span>Portion</span><input name="portion_label" value="${escapeHtml(item.portionLabel ?? "")}" placeholder="e.g. 1 cup" /></label></div><div class="item-edit-grid-4">${primaryInputs}</div><details class="item-edit-more"><summary>More nutrients &amp; source</summary><div class="item-edit-grid-2 spacer-top">${extraInputs}</div><p class="tiny spacer-top">${escapeHtml(sourceLine)}${item.sourceUrl ? ` · <a class="text-link" href="${escapeHtml(item.sourceUrl)}" target="_blank" rel="noreferrer">Source →</a>` : ""}</p>${item.assumptions?.length ? `<p class="tiny">${escapeHtml(item.assumptions.join("; "))}</p>` : ""}</details><div class="item-edit-actions"><button class="button button-primary button-small" type="submit">Save item</button><button class="button button-secondary button-small" type="button" data-action="meal-sheet-open-replace" data-item-id="${escapeHtml(item.id)}" data-item-name="${escapeHtml(item.name)}">Replace</button>${meal.items.length > 1 ? `<button class="button button-quiet button-small item-remove-trigger" type="button" data-action="meal-sheet-remove-item" data-meal-id="${escapeHtml(meal.id)}" data-item-id="${escapeHtml(item.id)}" data-item-name="${escapeHtml(item.name)}">Remove</button>` : ""}</div></form>`;
+}
+
+function mealSheetItemRowMarkup(meal, item) {
+    const isOpen = mealSheet.expandedItemId === item.id;
+    const n = item.nutrients || {};
+    const portionText = [
+        item.quantity != null ? `${number(item.quantity, 2)}×` : "",
+        item.portionLabel || "Portion not recorded",
+    ]
+        .filter(Boolean)
+        .join(" ");
+    const macros = [
+        n.protein_g != null ? `P ${number(n.protein_g, 1)}g` : "",
+        n.carbs_g != null ? `C ${number(n.carbs_g, 1)}g` : "",
+        n.fat_g != null ? `F ${number(n.fat_g, 1)}g` : "",
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    return `<div class="item-accordion-entry${isOpen ? " is-open" : ""}" data-meal-sheet-item="${escapeHtml(item.id)}"><button class="item-row-toggle" type="button" data-action="meal-sheet-toggle-item" data-item-id="${escapeHtml(item.id)}" aria-expanded="${isOpen ? "true" : "false"}"><span class="item-row-main"><span class="item-row-title">${escapeHtml(item.name)}</span><span class="item-row-sub">${escapeHtml(portionText)} · ${escapeHtml(mealSheetSourceLabel(item))}</span></span><span class="item-row-right"><span><span class="item-row-kcal">${n.calories == null ? "—" : `${number(n.calories)} kcal`}</span>${macros ? `<span class="item-row-macros">${macros}</span>` : ""}</span><span class="item-row-chev" aria-hidden="true">›</span></span></button>${isOpen ? mealSheetItemDrawerMarkup(meal, item) : ""}</div>`;
+}
+
+function mealSheetMetaDrawerMarkup(meal) {
+    const type = ["breakfast", "lunch", "dinner", "snack"].includes(
+        meal.mealType,
+    )
+        ? meal.mealType
+        : "snack";
+    return `<form id="edit-meal-form" class="auth-form meal-sheet-meta-drawer" data-id="${escapeHtml(meal.id)}"><label class="field"><span>Description</span><input name="description" value="${escapeHtml(meal.description || "")}" required /></label><div class="item-edit-grid-2"><label class="field"><span>Meal type</span><select name="meal_type">${["breakfast", "lunch", "dinner", "snack"].map((value) => `<option value="${value}" ${value === type ? "selected" : ""}>${value[0].toUpperCase() + value.slice(1)}</option>`).join("")}</select></label><label class="field"><span>Logged at</span><input name="logged_at" type="datetime-local" value="${escapeHtml(mealSheetDateTimeValue(meal.loggedAt))}" required /></label></div><label class="field"><span>Notes</span><textarea name="notes" rows="2" maxlength="4000" placeholder="Optional">${escapeHtml(meal.notes || "")}</textarea></label><div class="item-edit-actions"><button class="button button-primary button-small" type="submit">Save info</button><button class="button button-quiet button-small" type="button" data-action="meal-sheet-toggle-meta">Cancel</button></div></form>`;
+}
+
+function mealSheetPickerMarkup(meal) {
+    const replacing = mealSheet.pickerMode === "replace";
+    const tab = replacing ? "search" : mealSheet.pickerTab;
+    const primaryManual = MEAL_SHEET_PRIMARY_NUTRIENTS.map(
+        ([key, label]) =>
+            `<label class="field"><span>${escapeHtml(label)}</span><input name="${escapeHtml(key)}" type="number" min="0" step="0.1" /></label>`,
+    ).join("");
+    const extraManual = MEAL_SHEET_EXTRA_NUTRIENTS.map(
+        ([key, label]) =>
+            `<label class="field"><span>${escapeHtml(label)}</span><input name="${escapeHtml(key)}" type="number" min="0" step="0.1" /></label>`,
+    ).join("");
+    const searchPane = `<form class="meal-composer-search-row" data-meal-sheet-search-form><input class="input" name="query" id="meal-sheet-food-search" type="search" placeholder="Search oats, yogurt, chicken…" autocomplete="off" /><button class="button button-secondary button-small" type="submit">Search</button></form><div id="meal-sheet-food-results" class="meal-food-results"><p class="tiny">Loading personal and verified foods…</p></div>`;
+    const manualPane = `<form class="auth-form" data-meal-sheet-manual-form data-meal-id="${escapeHtml(meal.id)}"><div class="item-edit-grid-2"><label class="field" style="grid-column:1/-1"><span>Food name</span><input name="name" required /></label><label class="field"><span>Quantity</span><input name="quantity" type="number" min="0.01" step="0.01" value="1" /></label><label class="field"><span>Portion</span><input name="portion_label" placeholder="e.g. 1 cup" /></label></div><div class="item-edit-grid-4">${primaryManual}</div><details class="item-edit-more"><summary>More nutrients &amp; notes</summary><div class="item-edit-grid-2 spacer-top">${extraManual}<label class="field"><span>Source</span><select name="source_type"><option value="user_supplied">Label / manual</option><option value="model_estimate">Estimate</option></select></label><label class="field"><span>Note</span><input name="assumption" placeholder="Optional" /></label></div></details><button class="button button-primary" type="submit">Add food</button></form>`;
+    return `<div class="meal-sheet-picker-bar"><button class="button button-quiet button-small" type="button" data-action="meal-sheet-close-picker">← Back to meal</button><span class="meal-sheet-picker-target">${replacing ? `Replacing ${escapeHtml(mealSheet.replaceItemName)}` : "Add to meal"}</span></div>${tab === "manual" ? manualPane : searchPane}`;
+}
+
+function renderMealSheet() {
+    const meal = mealSheet.meal;
+    if (!meal) return;
+    const title = mealDisplayName(meal);
+    const typeLabel = meal.mealType
+        ? meal.mealType[0].toUpperCase() + meal.mealType.slice(1)
+        : "Snack";
+    const subtitle = `${escapeHtml(formatTime(meal.loggedAt))} · ${escapeHtml(typeLabel)}${meal.notes ? ` · ${escapeHtml(meal.notes)}` : ""}`;
+
+    if (mealSheet.pickerMode) {
+        const replacing = mealSheet.pickerMode === "replace";
+        const tabs = replacing
+            ? ""
+            : `<div class="sheet-tabs" role="tablist"><button class="sheet-tab${mealSheet.pickerTab === "search" ? " is-active" : ""}" type="button" role="tab" aria-selected="${mealSheet.pickerTab === "search"}" data-action="meal-sheet-picker-tab" data-tab="search">Search foods</button><button class="sheet-tab${mealSheet.pickerTab === "manual" ? " is-active" : ""}" type="button" role="tab" aria-selected="${mealSheet.pickerTab === "manual"}" data-action="meal-sheet-picker-tab" data-tab="manual">Manual entry</button></div>`;
+        openSheet({
+            title: replacing ? "Replace food" : "Add food",
+            subtitle: escapeHtml(title),
+            tabs,
+            body: mealSheetPickerMarkup(meal),
+            cardClass: "meal-sheet-card",
+        });
+        if (replacing || mealSheet.pickerTab === "search") {
+            void searchMealSheetFoods("");
+        }
+        return;
+    }
+
+    const items = meal.items || [];
+    const itemsHtml = items.length
+        ? `<div class="item-accordion-list">${items.map((item) => mealSheetItemRowMarkup(meal, item)).join("")}</div>`
+        : `<div class="empty-state"><div><h3>Legacy aggregate meal</h3><p>Item-level details were not recorded for this meal.</p></div></div>`;
+    const strip = `<div class="meal-sheet-strip"><span class="meal-sheet-strip-kcal">${number(meal.calories)} kcal</span><span class="meal-sheet-strip-macros">P ${number(meal.proteinG, 1)}g · C ${number(meal.carbsG, 1)}g · F ${number(meal.fatG, 1)}g</span></div>`;
+    const metaBar = `<div class="meal-sheet-meta-bar"><span>${items.length ? `${items.length} food${items.length === 1 ? "" : "s"} · tap any row to edit` : "Summary entry"}</span><div class="meal-sheet-meta-actions"><button class="button button-quiet button-small" type="button" data-action="duplicate-meal" data-id="${escapeHtml(meal.id)}">Duplicate</button><button class="button button-quiet button-small" type="button" data-action="delete-meal" data-id="${escapeHtml(meal.id)}">Delete</button></div></div>`;
+    const metaDrawer = mealSheet.editingMeta
+        ? mealSheetMetaDrawerMarkup(meal)
+        : "";
+    const headerActions = `<button class="header-util" type="button" data-action="meal-sheet-toggle-meta">${mealSheet.editingMeta ? "Hide info" : "Edit info"}</button>`;
+    const footer = `${items.length ? `<button class="button button-secondary button-small" type="button" data-action="meal-sheet-open-add">+ Add food</button>` : ""}<button class="button button-primary button-small" type="button" data-action="close-dialog">Done</button>`;
+
+    openSheet({
+        title,
+        subtitle,
+        headerActions,
+        body: `${strip}${metaDrawer}${metaBar}${itemsHtml}`,
+        footer,
+        cardClass: "meal-sheet-card",
+    });
+}
+
+async function openMealSheet(
+    id,
+    { expandedItemId = null, editingMeta = false, preserveState = false } = {},
+) {
     const data = await api(`/api/app/meals/${encodeURIComponent(id)}`, {
         keepPrevious: true,
     });
     const meal = data.meal;
-    const items = meal.items || [];
-    const itemRows = items.length
-        ? items
-              .map(
-                  (item) =>
-                      // Slim card (owner-approved 2026-11-22): the
-                      // portion rides on the name line, confidence is
-                      // plain text after the source chip, no Source
-                      // snapshot, and no Remove button — swiping the
-                      // card left opens the Edit / Remove tray.
-                      `<div class="swipe-wrap"><div class="swipe-tray"><button class="swipe-action swipe-edit" type="button" data-action="edit-meal" data-id="${escapeHtml(id)}">Edit</button>${items.length > 1 ? `<button class="swipe-action swipe-remove" type="button" data-action="remove-meal-item-detail" data-meal-id="${escapeHtml(id)}" data-item-id="${escapeHtml(item.id)}">Remove</button>` : ""}</div><article class="food-row meal-detail-item-card"><div><strong>${escapeHtml(item.name)}</strong><small class="portion-inline"> · ${escapeHtml(item.portionLabel || "Portion not recorded")}${item.quantity == null ? "" : ` · quantity ${number(item.quantity, 2)}`}</small><div class="demo-source-row">${sourceBadgeToggle(item)}${confidenceLabel(item.confidence) ? `<span class="confidence-inline">${escapeHtml(confidenceLabel(item.confidence))}</span>` : ""}</div>${itemAssumptionsHtml(item)}</div><div style="text-align:right"><strong>${item.nutrients?.calories == null ? "—" : `${number(item.nutrients.calories)} kcal`}</strong><small>${item.nutrients?.protein_g == null ? "" : `P ${number(item.nutrients.protein_g, 1)}g`}${item.nutrients?.carbs_g == null ? "" : ` · C ${number(item.nutrients.carbs_g, 1)}g`}${item.nutrients?.fat_g == null ? "" : ` · F ${number(item.nutrients.fat_g, 1)}g`}</small></div></article></div>`,
-              )
-              .join("")
-        : `<div class="empty-state"><div><h3>Legacy aggregate meal</h3><p>This meal has totals but no item-level source record.</p></div></div>`;
-    openDialog(
-        "Meal details",
-        `<div class="meal-detail-summary"><h3>${escapeHtml(meal.description || "Untitled meal")}</h3><p>${escapeHtml(formatTime(meal.loggedAt))} · ${escapeHtml(meal.mealType || "snack")}${meal.notes ? ` · ${escapeHtml(meal.notes)}` : ""}</p><div class="meal-macros"><span class="macro-chip">${number(meal.calories)} kcal</span><span class="macro-chip">Protein ${number(meal.proteinG, 1)}g</span><span class="macro-chip">Carbs ${number(meal.carbsG, 1)}g</span><span class="macro-chip">Fat ${number(meal.fatG, 1)}g</span></div></div><section class="food-items spacer-top">${itemRows}</section><div class="auth-actions spacer-top"><button class="button button-secondary button-small" type="button" data-action="edit-meal" data-id="${escapeHtml(id)}">Edit meal</button></div>`,
+    mealDescriptionsById.set(
+        String(meal.id),
+        meal.description || "Untitled meal",
     );
+    mealTypesById.set(String(meal.id), meal.mealType || "snack");
+    mealSheet.mealId = meal.id;
+    mealSheet.meal = meal;
+    if (!preserveState) {
+        mealSheet.expandedItemId = expandedItemId;
+        mealSheet.editingMeta = editingMeta;
+        mealSheet.pickerMode = null;
+        mealSheet.pickerTab = "search";
+        mealSheet.replaceItemId = null;
+        mealSheet.replaceItemName = "";
+    } else if (
+        mealSheet.expandedItemId &&
+        !(meal.items || []).some((item) => item.id === mealSheet.expandedItemId)
+    ) {
+        mealSheet.expandedItemId = null;
+    }
+    mealSheet.options.clear();
+    renderMealSheet();
+}
+
+function renderMealSheetFoodResults(data) {
+    const root = document.getElementById("meal-sheet-food-results");
+    if (!root) return;
+    mealSheet.options.clear();
+    const sections = [];
+    if (data.candidates?.length) {
+        sections.push(
+            `<div class="meal-search-section"><h4>Verified foods</h4>${data.candidates
+                .map((candidate, index) => {
+                    const key = `candidate:${index}`;
+                    mealSheet.options.set(key, {
+                        kind: "candidate",
+                        candidateId: candidate.candidate_id,
+                        portionId: candidate.default_portion?.id,
+                    });
+                    return `<button class="meal-search-result" type="button" data-action="meal-sheet-pick-food" data-key="${escapeHtml(key)}"><span><strong>${escapeHtml([candidate.brand, candidate.name].filter(Boolean).join(" — ") || candidate.name)}</strong><small>${escapeHtml(candidate.provider || "Verified food")} · ${escapeHtml(candidate.default_portion?.label || "Default portion")}</small></span><span>${candidate.default_portion?.calories == null ? "" : `${number(candidate.default_portion.calories)} kcal`}</span></button>`;
+                })
+                .join("")}</div>`,
+        );
+    }
+    if (data.savedFoods?.length) {
+        sections.push(
+            `<div class="meal-search-section"><h4>Saved foods</h4>${data.savedFoods
+                .map((saved, index) => {
+                    const key = `saved:${index}`;
+                    const portion =
+                        saved.food?.portions?.find(
+                            (item) => item.id === saved.defaultPortionId,
+                        ) || saved.food?.portions?.[0];
+                    mealSheet.options.set(key, {
+                        kind: "saved",
+                        savedFoodId: saved.id,
+                        portionId: saved.defaultPortionId || portion?.id,
+                    });
+                    return `<button class="meal-search-result" type="button" data-action="meal-sheet-pick-food" data-key="${escapeHtml(key)}"><span><strong>${escapeHtml(saved.label)}</strong><small>Saved food · ${escapeHtml(saved.food?.name || "Food snapshot")}</small></span><span>${portion?.nutrients?.calories == null ? "" : `${number(portion.nutrients.calories)} kcal`}</span></button>`;
+                })
+                .join("")}</div>`,
+        );
+    }
+    if (data.recentMealItems?.length) {
+        sections.push(
+            `<div class="meal-search-section"><h4>Recent foods</h4>${data.recentMealItems
+                .map((recent, index) => {
+                    const key = `recent:${index}`;
+                    mealSheet.options.set(key, {
+                        kind: "recent",
+                        recent,
+                    });
+                    return `<button class="meal-search-result" type="button" data-action="meal-sheet-pick-food" data-key="${escapeHtml(key)}"><span><strong>${escapeHtml(recent.name)}</strong><small>Recent meal · ${escapeHtml(recentPortionSummary(recent))}</small></span><span>${recent.nutrients?.calories == null ? "" : `${number(recent.nutrients.calories * recentQuantity(recent))} kcal`}</span></button>`;
+                })
+                .join("")}</div>`,
+        );
+    }
+    root.innerHTML =
+        sections.join("") ||
+        `<p class="tiny">No foods found. Try another search or switch to Manual entry.</p>`;
+}
+
+async function searchMealSheetFoods(query) {
+    const root = document.getElementById("meal-sheet-food-results");
+    if (!root) return;
+    mealSheet.searchController?.abort();
+    const controller = new AbortController();
+    mealSheet.searchController = controller;
+    const seq = ++mealSheet.searchSeq;
+    root.innerHTML = `<p class="tiny">Searching foods…</p>`;
+    try {
+        const data = await api(
+            `/api/app/food-search?query=${encodeURIComponent(query)}&limit=8`,
+            { keepPrevious: true, signal: controller.signal },
+        );
+        if (seq !== mealSheet.searchSeq) return;
+        const input = document.getElementById("meal-sheet-food-search");
+        if (input && input.value.trim() !== String(query ?? "").trim()) return;
+        renderMealSheetFoodResults(data);
+    } catch (error) {
+        if (error?.name === "AbortError" || seq !== mealSheet.searchSeq) return;
+        root.innerHTML = `<p class="tiny">${escapeHtml(error.message || "Food search failed")}</p>`;
+    }
+}
+
+function mealSheetFoodOptionBody(option, replacing) {
+    if (option.kind === "candidate") {
+        return {
+            candidate_id: option.candidateId,
+            portion_id: option.portionId,
+            quantity: 1,
+            ...(replacing ? { replace_item: true } : {}),
+        };
+    }
+    if (option.kind === "saved") {
+        return {
+            saved_food_id: option.savedFoodId,
+            portion_id: option.portionId,
+            quantity: 1,
+            ...(replacing ? { replace_item: true } : {}),
+        };
+    }
+    const recent = option.recent;
+    const quantity = recentQuantity(recent);
+    return {
+        name: recent.name,
+        quantity,
+        portion_label: recent.portionLabel || undefined,
+        nutrients: replacing
+            ? recent.nutrients
+            : scaleRecentNutrients(recent.nutrients, quantity),
+        source_type: "past_meal",
+        provider: recent.provider || undefined,
+        provider_food_id: recent.providerFoodId || undefined,
+        source_snapshot: {
+            resolution_layer: "personal_history",
+            meal_id: recent.mealId,
+            item_id: recent.itemId,
+        },
+        ...(replacing ? { replace_item: true } : {}),
+    };
+}
+
+async function applyMealSheetFoodOption(key) {
+    const option = mealSheet.options.get(key);
+    const mealId = mealSheet.mealId;
+    if (!option || !mealId) return;
+    const replacing =
+        mealSheet.pickerMode === "replace" && Boolean(mealSheet.replaceItemId);
+    const path = replacing
+        ? `/api/app/meals/${encodeURIComponent(mealId)}/items/${encodeURIComponent(mealSheet.replaceItemId)}`
+        : `/api/app/meals/${encodeURIComponent(mealId)}/items`;
+    await api(path, {
+        method: replacing ? "PATCH" : "POST",
+        body: JSON.stringify(mealSheetFoodOptionBody(option, replacing)),
+        keepPrevious: true,
+    });
+    toast(
+        replacing
+            ? "Food replaced and totals recalculated."
+            : "Food added and totals recalculated.",
+    );
+    await openMealSheet(mealId);
+    await renderRoute();
+}
+
+function rescaleMealSheetItemForm(form, rawQty) {
+    const baseQty = Number(form?.dataset?.baseQuantity);
+    const nextQty = Number(rawQty);
+    if (
+        !Number.isFinite(baseQty) ||
+        baseQty <= 0 ||
+        !Number.isFinite(nextQty) ||
+        nextQty <= 0
+    ) {
+        return;
+    }
+    const factor = nextQty / baseQty;
+    form.querySelectorAll("[data-sheet-nutrient]").forEach((input) => {
+        if (input.dataset.userEdited === "true") return;
+        const base = Number(input.dataset.base);
+        if (!Number.isFinite(base) || input.dataset.base === "") return;
+        const scaled =
+            Math.round(base * factor * 10) / 10;
+        input.value = String(scaled);
+    });
+}
+
+async function editMeal(id) {
+    await openMealSheet(id, { editingMeta: false });
+}
+
+async function openMealDetails(id) {
+    await openMealSheet(id);
 }
 
 async function openMealDuplicate(id) {
@@ -10231,7 +10775,10 @@ async function handleAction(button) {
         return;
     }
     if (action === "guided-planner") return openGuidedPlanner();
-    if (action === "guidance-preferences") return openGuidancePreferences();
+    if (action === "guidance-preferences") {
+        if (dialog.open) closeAppDialog();
+        return navigate("/app/goals?tab=preferences");
+    }
     if (action === "guidance-preferences-confirm") {
         const form = document.querySelector("#guidance-preferences-form");
         if (!form) return;
@@ -11814,8 +12361,108 @@ async function handleAction(button) {
             method: "DELETE",
             keepPrevious: true,
         });
+        if (dialog.open) closeAppDialog();
         toast("Meal deleted.");
         return renderRoute();
+    }
+    if (action === "meal-sheet-toggle-item") {
+        const itemId = button.dataset.itemId || null;
+        mealSheet.expandedItemId =
+            mealSheet.expandedItemId === itemId ? null : itemId;
+        renderMealSheet();
+        return;
+    }
+    if (action === "meal-sheet-toggle-meta") {
+        mealSheet.editingMeta = !mealSheet.editingMeta;
+        renderMealSheet();
+        return;
+    }
+    if (action === "meal-sheet-open-add") {
+        mealSheet.pickerMode = "add";
+        mealSheet.pickerTab = "search";
+        mealSheet.replaceItemId = null;
+        mealSheet.replaceItemName = "";
+        renderMealSheet();
+        return;
+    }
+    if (action === "meal-sheet-open-replace") {
+        mealSheet.pickerMode = "replace";
+        mealSheet.pickerTab = "search";
+        mealSheet.replaceItemId = button.dataset.itemId || null;
+        mealSheet.replaceItemName = button.dataset.itemName || "";
+        renderMealSheet();
+        return;
+    }
+    if (action === "meal-sheet-close-picker") {
+        mealSheet.searchController?.abort();
+        mealSheet.searchSeq += 1;
+        mealSheet.pickerMode = null;
+        mealSheet.replaceItemId = null;
+        mealSheet.replaceItemName = "";
+        renderMealSheet();
+        return;
+    }
+    if (action === "meal-sheet-picker-tab") {
+        mealSheet.pickerTab =
+            button.dataset.tab === "manual" ? "manual" : "search";
+        renderMealSheet();
+        return;
+    }
+    if (action === "meal-sheet-pick-food") {
+        await applyMealSheetFoodOption(button.dataset.key || "");
+        return;
+    }
+    if (action === "meal-sheet-remove-item") {
+        showInlineConfirm(button, {
+            note: `Remove ${button.dataset.itemName || "this food"} from this meal?`,
+            confirmLabel: "Yes, remove food",
+            confirmAction: "confirm-meal-sheet-remove-item",
+            confirmAttrs: {
+                mealId: button.dataset.mealId || "",
+                itemId: button.dataset.itemId || "",
+            },
+            dismissLabel: "Keep food",
+            destructive: true,
+        });
+        return;
+    }
+    if (action === "confirm-meal-sheet-remove-item") {
+        const { mealId, itemId } = button.dataset;
+        button.disabled = true;
+        await api(
+            `/api/app/meals/${encodeURIComponent(mealId)}/items/${encodeURIComponent(itemId)}`,
+            { method: "DELETE", keepPrevious: true },
+        );
+        toast("Food removed and meal totals recalculated.");
+        await openMealSheet(mealId);
+        await renderRoute();
+        return;
+    }
+    if (action === "cook-tab") {
+        const tab = button.dataset.tab || "timeline";
+        dialog.querySelectorAll('[data-action="cook-tab"]').forEach((peer) => {
+            const active = peer.dataset.tab === tab;
+            peer.classList.toggle("is-active", active);
+            peer.setAttribute("aria-selected", String(active));
+        });
+        dialog.querySelectorAll("[data-cook-pane]").forEach((pane) => {
+            pane.hidden = pane.dataset.cookPane !== tab;
+        });
+        return;
+    }
+    if (action === "composer-tab") {
+        const tab = button.dataset.tab || "find";
+        dialog
+            .querySelectorAll('[data-action="composer-tab"]')
+            .forEach((peer) => {
+                const active = peer.dataset.tab === tab;
+                peer.classList.toggle("is-active", active);
+                peer.setAttribute("aria-selected", String(active));
+            });
+        dialog.querySelectorAll("[data-composer-pane]").forEach((pane) => {
+            pane.hidden = pane.dataset.composerPane !== tab;
+        });
+        return;
     }
     if (action === "edit-water") {
         openWaterEditor(button.dataset.id);
@@ -12393,6 +13040,22 @@ document.addEventListener("input", (event) => {
             240,
         );
     }
+    if (event.target.id === "meal-sheet-food-search") {
+        window.clearTimeout(mealSheet.searchTimer);
+        mealSheet.searchTimer = window.setTimeout(
+            () => searchMealSheetFoods(event.target.value),
+            240,
+        );
+    }
+    if (event.target.matches?.("[data-meal-sheet-qty]")) {
+        rescaleMealSheetItemForm(
+            event.target.closest("[data-meal-sheet-item-form]"),
+            event.target.value,
+        );
+    }
+    if (event.target.matches?.("[data-sheet-nutrient]")) {
+        event.target.dataset.userEdited = "true";
+    }
     if (
         event.target.closest?.("#meal-form") &&
         event.target.matches?.("[data-composer-field]")
@@ -12738,6 +13401,7 @@ document.addEventListener("submit", async (event) => {
             "settings-profile-form",
             "settings-goals-form",
             "goals-intake-form",
+            "unified-food-preferences-form",
             "household-create-form",
             "household-invite-form",
         ].includes(form.id)
@@ -12876,6 +13540,103 @@ document.addEventListener("submit", async (event) => {
         }
         return;
     }
+    if (form.matches("[data-meal-sheet-search-form]")) {
+        event.preventDefault();
+        const query = new FormData(form).get("query");
+        await searchMealSheetFoods(String(query || ""));
+        return;
+    }
+    if (form.matches("[data-meal-sheet-item-form]")) {
+        event.preventDefault();
+        const mealId = form.dataset.mealId || "";
+        const itemId = form.dataset.itemId || "";
+        const values = Object.fromEntries(new FormData(form));
+        const nutrients = {};
+        for (const [field] of MEAL_SHEET_ALL_NUTRIENTS) {
+            const input = form.elements.namedItem(field);
+            if (
+                input instanceof HTMLInputElement &&
+                input.value !== "" &&
+                input.value !== input.dataset.original
+            ) {
+                nutrients[field] = input.value;
+            }
+        }
+        const nameInput = form.elements.namedItem("name");
+        const body = {
+            ...(nameInput instanceof HTMLInputElement &&
+            nameInput.value !== nameInput.dataset.original
+                ? { name: nameInput.value }
+                : {}),
+            ...(values.quantity !== "" ? { quantity: values.quantity } : {}),
+            ...(values.portion_label !== ""
+                ? { portion_label: values.portion_label }
+                : {}),
+            ...(Object.keys(nutrients).length ? { nutrients } : {}),
+        };
+        const submit = form.querySelector("button[type='submit']");
+        if (submit) submit.disabled = true;
+        try {
+            await api(
+                `/api/app/meals/${encodeURIComponent(mealId)}/items/${encodeURIComponent(itemId)}`,
+                {
+                    method: "PATCH",
+                    body: JSON.stringify(body),
+                    keepPrevious: true,
+                },
+            );
+            toast("Food updated and meal totals recalculated.");
+            await openMealSheet(mealId);
+            await renderRoute();
+        } catch (error) {
+            toast(error.message || "Could not update food", "error");
+        } finally {
+            if (submit) submit.disabled = false;
+        }
+        return;
+    }
+    if (form.matches("[data-meal-sheet-manual-form]")) {
+        event.preventDefault();
+        const mealId = form.dataset.mealId || "";
+        const values = Object.fromEntries(new FormData(form));
+        const nutrients = {};
+        for (const [field] of MEAL_SHEET_ALL_NUTRIENTS) {
+            if (values[field] !== "") nutrients[field] = values[field];
+        }
+        const body = {
+            name: values.name,
+            ...(values.quantity !== "" ? { quantity: values.quantity } : {}),
+            ...(values.portion_label !== ""
+                ? { portion_label: values.portion_label }
+                : {}),
+            nutrients,
+            source_type: values.source_type || "user_supplied",
+            provider:
+                values.source_type === "model_estimate"
+                    ? "manual_estimate"
+                    : "user_correction",
+            assumptions:
+                values.assumption === "" ? [] : [String(values.assumption)],
+            source_snapshot: { resolution_layer: "website_manual_add" },
+        };
+        const submit = form.querySelector("button[type='submit']");
+        if (submit) submit.disabled = true;
+        try {
+            await api(`/api/app/meals/${encodeURIComponent(mealId)}/items`, {
+                method: "POST",
+                body: JSON.stringify(body),
+                keepPrevious: true,
+            });
+            toast("Food added and meal totals recalculated.");
+            await openMealSheet(mealId);
+            await renderRoute();
+        } catch (error) {
+            toast(error.message || "Could not add food", "error");
+        } finally {
+            if (submit) submit.disabled = false;
+        }
+        return;
+    }
     if (
         ![
             "edit-meal-form",
@@ -13004,17 +13765,9 @@ document.addEventListener("submit", async (event) => {
             return;
         }
         if (form.id === "cook-dish-edit-form") {
-            let actualIngredients = [];
-            try {
-                actualIngredients = values.actual_ingredients
-                    ? JSON.parse(values.actual_ingredients)
-                    : [];
-            } catch {
-                throw new Error("Actual ingredients must be valid JSON");
-            }
-            if (!Array.isArray(actualIngredients)) {
-                throw new Error("Actual ingredients must be an array");
-            }
+            const actualIngredients = parseCookIngredientsInput(
+                values.actual_ingredients,
+            );
             await api(
                 `/api/app/cooks/${encodeURIComponent(form.dataset.cookId)}/dishes/${encodeURIComponent(form.dataset.id)}`,
                 {
@@ -13083,14 +13836,9 @@ document.addEventListener("submit", async (event) => {
             return;
         }
         if (form.id === "cook-outcome-form") {
-            let characteristics = {};
-            try {
-                characteristics = values.characteristics
-                    ? JSON.parse(values.characteristics)
-                    : {};
-            } catch {
-                throw new Error("Characteristics must be valid JSON");
-            }
+            const characteristics = parseCookCharacteristicsInput(
+                values.characteristics,
+            );
             await api(
                 `/api/app/cooks/${encodeURIComponent(form.dataset.id)}/outcome`,
                 {
@@ -13251,12 +13999,18 @@ document.addEventListener("submit", async (event) => {
             await openMealDraft(result.draft.id);
         }
         if (form.id === "edit-meal-form") {
-            await api(`/api/app/meals/${encodeURIComponent(form.dataset.id)}`, {
+            const mealId = form.dataset.id;
+            await api(`/api/app/meals/${encodeURIComponent(mealId)}`, {
                 method: "PATCH",
                 body: JSON.stringify(values),
                 keepPrevious: true,
             });
             toast("Meal updated.");
+            if (mealSheet.mealId === mealId) {
+                await openMealSheet(mealId, { editingMeta: false });
+                await renderRoute();
+                return;
+            }
         }
         if (form.id === "water-form") {
             const idempotencyKey = (form.dataset.idempotencyKey ||=

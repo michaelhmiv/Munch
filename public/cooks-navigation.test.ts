@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { handleAccountAction } from "./app-account.js";
 
-test("Pantry leaves the SPA; Cooks remains an SPA route", () => {
+test("Pantry and Cooks both navigate inside the SPA", () => {
     const source = readFileSync(new URL("./app.js", import.meta.url), "utf8");
     const fn = source.match(/function navigate\(href\) \{[\s\S]*?\n\}/)![0];
     let renders = 0;
@@ -17,12 +17,12 @@ test("Pantry leaves the SPA; Cooks remains an SPA route", () => {
         renderRoute: () => renders++,
     };
     runInNewContext(fn + '; navigate("/app/pantry");', context);
-    expect(context.location.href).toBe("/app/pantry");
-    expect(pushed).toHaveLength(0);
-    expect(renders).toBe(0);
-    runInNewContext(fn + '; navigate("/app/cooks");', context);
-    expect(pushed).toEqual(["/app/cooks"]);
+    expect(context.location.href).toBe("");
+    expect(pushed).toEqual(["/app/pantry"]);
     expect(renders).toBe(1);
+    runInNewContext(fn + '; navigate("/app/cooks");', context);
+    expect(pushed).toEqual(["/app/pantry", "/app/cooks"]);
+    expect(renders).toBe(2);
 });
 
 test("account export calls the authenticated canonical endpoint", async () => {

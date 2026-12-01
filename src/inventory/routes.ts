@@ -279,8 +279,14 @@ export function createInventoryRouter(): Hono {
     const app = new Hono();
 
     app.get("/app/pantry", async (c) =>
-        c.html(await Bun.file("./public/pantry.html").text(), 200, {
+        c.html(await Bun.file("./public/app.html").text(), 200, {
             "Cache-Control": "no-store, private",
+        }),
+    );
+    app.get("/pantry-view.js", async (c) =>
+        c.body(await Bun.file("./public/pantry-view.js").text(), 200, {
+            "Content-Type": "text/javascript; charset=utf-8",
+            "Cache-Control": "no-cache",
         }),
     );
     app.get("/pantry.js", async (c) =>

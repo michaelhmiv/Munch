@@ -49,7 +49,7 @@ test("renderToday: macros panel, then the ad slot, then the dashboard grid", () 
         "groupedMeals(data.meals, true)",
         "waterMetricDetail",
         "weightMetricDetail",
-        "pendingDraftCard",
+        "pendingDraftsStrip",
         "Planned today",
     ]) {
         expect(render).toContain(marker);

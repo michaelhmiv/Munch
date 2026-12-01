@@ -2169,7 +2169,7 @@
         border-top: 1px solid var(--ink-100);
         background: rgb(255 253 248 / 0.96);
         backdrop-filter: blur(18px);
-        grid-template-columns: repeat(6, 1fr);
+        grid-template-columns: repeat(5, 1fr);
     }
 
     .mobile-bottom-nav a {

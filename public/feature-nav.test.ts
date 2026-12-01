@@ -51,22 +51,20 @@ function anchorBlock(nav: string, route: string): string {
     return nav.slice(start, end);
 }
 
-describe("bottom bar — Refined Line treatment (approved Nov 11)", () => {
-    test("the model keeps the six destinations in shipped order", () => {
+describe("bottom bar — Refined Line treatment (5-tab consolidation 2026-11-29)", () => {
+    test("the model keeps the five consolidated destinations in shipped order", () => {
         expect(BOTTOM_NAV_MODEL.map((entry) => entry.route)).toEqual([
             "today",
-            "plan",
-            "recipes",
+            "progress",
+            "kitchen",
             "groceries",
-            "pantry",
             "more",
         ]);
         expect(BOTTOM_NAV_MODEL.map((entry) => entry.label)).toEqual([
             "Today",
-            "Plan",
-            "Recipes",
+            "Progress",
+            "Kitchen",
             "Groceries",
-            "Pantry",
             "More",
         ]);
     });
@@ -82,20 +80,15 @@ describe("bottom bar — Refined Line treatment (approved Nov 11)", () => {
         }
     });
 
-    test.each(["app.html", "pantry.html"])(
-        "%s ships the model's icons and labels in its bottom nav",
-        (page) => {
-            const nav = bottomNavBlock(read(page));
-            for (const entry of BOTTOM_NAV_MODEL) {
-                const anchor = anchorBlock(nav, entry.route);
-                expect(anchor).toContain('class="tab-icon"');
-                expect(iconGeometry(anchor)).toEqual(
-                    iconGeometry(entry.iconSvg),
-                );
-                expect(anchor).toContain(`<span>${entry.label}</span>`);
-            }
-        },
-    );
+    test("app.html ships the model's icons and labels in its bottom nav", () => {
+        const nav = bottomNavBlock(read("app.html"));
+        for (const entry of BOTTOM_NAV_MODEL) {
+            const anchor = anchorBlock(nav, entry.route);
+            expect(anchor).toContain('class="tab-icon"');
+            expect(iconGeometry(anchor)).toEqual(iconGeometry(entry.iconSvg));
+            expect(anchor).toContain(`<span>${entry.label}</span>`);
+        }
+    });
 
     test.each(["app-overrides.css", "pantry.css"])(
         "%s marks the active tab with the gold dot, no pill or underline",

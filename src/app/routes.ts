@@ -1265,6 +1265,12 @@ export function createAppRouter(): Hono {
             "Cache-Control": "no-cache",
         }),
     );
+    app.get("/pantry-view.js", async (c) =>
+        c.body(await Bun.file("./public/pantry-view.js").text(), 200, {
+            "Content-Type": "text/javascript; charset=utf-8",
+            "Cache-Control": "no-cache",
+        }),
+    );
     app.get("/range-selection.js", async (c) =>
         c.body(await Bun.file("./public/range-selection.js").text(), 200, {
             "Content-Type": "text/javascript; charset=utf-8",

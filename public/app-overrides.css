@@ -2170,7 +2170,7 @@ dialog .summary-card > small {
        column count matches the Pantry copy and the JS model's inline
        value so the pre-JS paint is already at final metrics. */
     .mobile-bottom-nav {
-        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         backdrop-filter: none;
     }
 
@@ -8747,3 +8747,619 @@ dialog .auth-card {
 #goal-change-preview:empty {
     display: none;
 }
+
+/* =====================================================================
+   UX & Anti-Scroll Architecture (2026-11-29)
+   Shared layout primitives (DESIGN.md amended 2026-11-29):
+   - .hub-tabs / .hub-tab (Progress, Kitchen, Goals segmented hubs)
+   - .sheet-frame / .sheet-head / .sheet-body / .sheet-footer
+   - .sheet-tabs / .sheet-tab (multi-section modal tabs)
+   - .item-row-toggle / .item-edit-drawer (tap-to-edit single item)
+   - .meal-summary-card (compact tappable Today / History meal row)
+   ===================================================================== */
+
+/* ---------- Segmented hub bar ---------- */
+.hub-tabs {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+    background: #fffdf8;
+    border: 1px solid #8a7c63;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+
+.hub-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 0;
+    border-right: 1px solid #d8cdb6;
+    border-radius: 0;
+    background: transparent;
+    color: #2b2620;
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.hub-tab:last-child {
+    border-right: 0;
+}
+
+.hub-tab.is-active,
+.hub-tab[aria-current="page"],
+.hub-tab[aria-selected="true"] {
+    background: #eef4ea;
+    color: #176b3a;
+    font-weight: 600;
+}
+
+.hub-tab:focus-visible {
+    outline: 2px solid #176b3a;
+    outline-offset: -2px;
+}
+
+/* ---------- Sheet frame (pinned head/footer, single scroll body) ---------- */
+dialog .auth-card.sheet-card {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+    max-height: 88dvh;
+    width: min(94vw, 560px);
+    min-width: min(92vw, 320px);
+}
+
+.sheet-head {
+    flex: 0 0 auto;
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid #d8cdb6;
+    background: #fffdf8;
+}
+
+.sheet-head-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.sheet-head-title {
+    min-width: 0;
+    flex: 1;
+}
+
+.sheet-head-title h2 {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-size: 1.45rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: #2b2620;
+}
+
+.sheet-head-sub {
+    margin: 4px 0 0;
+    font-size: 0.82rem;
+    color: #5d5344;
+}
+
+.sheet-head-utils {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.sheet-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 18px 18px;
+    background: #fffdf8;
+}
+
+.sheet-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid #d8cdb6;
+    background: #fffdf8;
+}
+
+.sheet-footer .button-primary {
+    margin-left: auto;
+}
+
+/* ---------- Sheet sub-tabs ---------- */
+.sheet-tabs {
+    display: flex;
+    gap: 4px;
+    margin-top: 10px;
+    margin-bottom: -12px;
+    border-bottom: 0;
+}
+
+.sheet-tab {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: #5d5344;
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.sheet-tab.is-active,
+.sheet-tab[aria-selected="true"] {
+    color: #176b3a;
+    font-weight: 600;
+    border-bottom-color: #176b3a;
+}
+
+.sheet-tab:focus-visible {
+    outline: 2px solid #176b3a;
+    outline-offset: -2px;
+}
+
+.sheet-tab-count {
+    font-size: 0.78rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #eef4ea;
+    color: #176b3a;
+    font-weight: 600;
+}
+
+/* ---------- Tap-to-edit item rows & inline drawers ---------- */
+.item-accordion-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    border-top: 1px solid #d8cdb6;
+}
+
+.item-accordion-entry {
+    border-bottom: 1px solid #d8cdb6;
+}
+
+.item-row-toggle {
+    width: 100%;
+    min-height: 52px;
+    padding: 10px 4px;
+    border: 0;
+    background: transparent;
+    color: #2b2620;
+    font-family: inherit;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+}
+
+.item-row-toggle:focus-visible {
+    outline: 2px solid #176b3a;
+    outline-offset: -2px;
+}
+
+.item-row-main {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.item-row-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #2b2620;
+    line-height: 1.25;
+}
+
+.item-row-sub {
+    font-size: 0.8rem;
+    color: #5d5344;
+    line-height: 1.3;
+}
+
+.item-row-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    text-align: right;
+}
+
+.item-row-kcal {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: #2b2620;
+}
+
+.item-row-macros {
+    display: block;
+    font-size: 0.75rem;
+    color: #5d5344;
+    font-weight: 400;
+}
+
+.item-row-chev {
+    color: #5d5344;
+    font-size: 1rem;
+    transition: transform 140ms ease;
+}
+
+.item-accordion-entry.is-open .item-row-chev {
+    transform: rotate(90deg);
+    color: #176b3a;
+}
+
+/* Inset paper well inside panel dialog (DESIGN.md Surface Rule 3) */
+.item-edit-drawer {
+    background: #f6f1e7;
+    border: 1px solid #d8cdb6;
+    border-radius: 10px;
+    padding: 12px;
+    margin: 2px 0 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.item-edit-drawer input,
+.item-edit-drawer select,
+.item-edit-drawer textarea {
+    background: #fffdf8;
+}
+
+.item-edit-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.item-edit-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.item-edit-grid-4 .field span {
+    font-size: 0.75rem;
+}
+
+.item-edit-grid-4 input {
+    padding: 5px 8px;
+}
+
+.item-edit-more {
+    border-top: 1px solid #d8cdb6;
+    padding-top: 8px;
+}
+
+.item-edit-more > summary {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #4a4237;
+    cursor: pointer;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+}
+
+.item-edit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+}
+
+.item-edit-actions .item-remove-trigger {
+    margin-left: auto;
+}
+
+/* ---------- Unified Meal Sheet specifics ---------- */
+.meal-sheet-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 8px 12px;
+    background: #f6f1e7;
+    border: 1px solid #d8cdb6;
+    border-radius: 10px;
+    margin-bottom: 12px;
+}
+
+.meal-sheet-strip-kcal {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #2b2620;
+}
+
+.meal-sheet-strip-macros {
+    font-size: 0.84rem;
+    color: #4a4237;
+}
+
+.meal-sheet-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 0.84rem;
+    color: #5d5344;
+}
+
+.meal-sheet-meta-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.meal-sheet-meta-drawer {
+    background: #f6f1e7;
+    border: 1px solid #d8cdb6;
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+}
+
+.meal-sheet-meta-drawer input,
+.meal-sheet-meta-drawer select,
+.meal-sheet-meta-drawer textarea {
+    background: #fffdf8;
+}
+
+.meal-sheet-picker-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.meal-sheet-picker-target {
+    font-size: 0.84rem;
+    color: #4a4237;
+    font-weight: 600;
+}
+
+/* ---------- Compact Today & History Meal Summary Cards ---------- */
+.meal-summary-card {
+    display: block;
+    width: 100%;
+    padding: 10px 4px;
+    border: 0;
+    border-bottom: 1px solid #d8cdb6;
+    border-radius: 0;
+    background: transparent;
+    color: #2b2620;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.meal-summary-card:last-child {
+    border-bottom: 0;
+}
+
+.meal-summary-card:focus-visible {
+    outline: 2px solid #176b3a;
+    outline-offset: -2px;
+}
+
+.meal-summary-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.meal-summary-name {
+    font-family: Georgia, "Times New Roman", Times, serif;
+    font-size: 0.98rem;
+    font-weight: 600;
+    color: #2b2620;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.meal-summary-kcal {
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: #2b2620;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.meal-summary-chev {
+    color: #5d5344;
+    margin-left: 4px;
+    font-weight: 400;
+}
+
+.meal-summary-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-top: 2px;
+    font-size: 0.8rem;
+    color: #5d5344;
+}
+
+.meal-summary-items {
+    margin-top: 3px;
+    font-size: 0.8rem;
+    color: #4a4237;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---------- Inline Edit/Delete on Today Water/Weight detail rows ---------- */
+.metric-detail-entry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid #d8cdb6;
+    font-size: 0.84rem;
+}
+
+.metric-detail-entry:last-of-type {
+    border-bottom: 0;
+}
+
+.metric-detail-entry-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.metric-detail-entry-copy strong {
+    color: #2b2620;
+    font-weight: 600;
+}
+
+.metric-detail-entry-copy small {
+    color: #5d5344;
+    font-size: 0.78rem;
+}
+
+.metric-detail-entry-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+/* ---------- Conditional Pending Drafts Strip on Today ---------- */
+.pending-drafts-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    background: #fffdf8;
+    border: 1px solid #d8cdb6;
+    border-radius: 12px;
+    margin-bottom: 12px;
+}
+
+.pending-drafts-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #4a4237;
+}
+
+.pending-draft-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 6px;
+    border-top: 1px solid #d8cdb6;
+}
+
+.pending-draft-row-copy {
+    min-width: 0;
+    flex: 1;
+}
+
+.pending-draft-row-copy strong {
+    display: block;
+    font-size: 0.9rem;
+    color: #2b2620;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pending-draft-row-copy small {
+    font-size: 0.78rem;
+    color: #5d5344;
+}
+
+@media (max-width: 640px) {
+    dialog .auth-card.sheet-card {
+        width: 100vw;
+        max-width: 100vw;
+        max-height: 90dvh;
+        border-radius: 20px 20px 0 0;
+    }
+
+    .sheet-head {
+        padding: 14px 14px 10px;
+    }
+
+    .sheet-body {
+        padding: 12px 14px 16px;
+    }
+
+    .sheet-footer {
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .item-edit-grid-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* ---------- SPA Pantry view ---------- */
+.pantry-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.pantry-status {
+    font-size: 0.84rem;
+    color: #5d5344;
+    margin-bottom: 8px;
+}
+
+.pantry-status:empty {
+    display: none;
+}
+
+.pantry-status.is-error {
+    color: #8c2f22;
+}
+
+

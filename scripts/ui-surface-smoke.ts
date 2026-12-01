@@ -396,7 +396,7 @@ for (const retired of [
     }
 }
 const composerStart = appSource.indexOf("function openMealComposer");
-const composerChunk = appSource.slice(composerStart, composerStart + 4200);
+const composerChunk = appSource.slice(composerStart, composerStart + 5200);
 const findFoodsAt = composerChunk.indexOf("<h3>Find foods</h3>");
 const selectedAt = composerChunk.indexOf('id="meal-selected-items"');
 const stripAt = composerChunk.indexOf('class="meal-composer-strip"');

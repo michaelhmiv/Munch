@@ -53,8 +53,32 @@ export const ROUTE_FEATURE_MODULES = {
     plan: "plan",
     recipes: "recipes",
     groceries: "groceries",
+    pantry: "pantry",
     cooks: "cooks",
 };
+
+export const PROGRESS_HUB_SEGMENTS = [
+    { route: "trends", href: "/app/trends", label: "Trends" },
+    { route: "log", href: "/app/log", label: "History" },
+    { route: "foods", href: "/app/foods", label: "Saved foods" },
+];
+
+export const KITCHEN_HUB_SEGMENTS = [
+    { route: "plan", href: "/app/plan", label: "Plan", module: "plan" },
+    {
+        route: "recipes",
+        href: "/app/recipes",
+        label: "Recipes",
+        module: "recipes",
+    },
+    { route: "pantry", href: "/app/pantry", label: "Pantry", module: "pantry" },
+    { route: "cooks", href: "/app/cooks", label: "Cooks", module: "cooks" },
+];
+
+export function kitchenHubSegments(features) {
+    const flags = normalizeFeatureFlags(features);
+    return KITCHEN_HUB_SEGMENTS.filter((seg) => flags[seg.module]);
+}
 
 export function moduleOffNotice(module) {
     return `${FEATURE_MODULE_LABELS[module]} is turned off — re-enable it in Settings`;
@@ -81,13 +105,10 @@ export function takeModuleOffNotice() {
     }
 }
 
-// Bottom-bar treatment "Refined Line" (approved Nov 11): the bar's
-// icons are authored line SVGs at a 1.5 stroke — sun, calendar, book,
-// basket, jar, dots — replacing the unicode glyphs the bar shipped
-// with. The sidebar keeps its glyph icons; only the bottom bar was
-// re-treated. The shipped anchors in app.html and pantry.html carry
-// this same markup inline (renderNav reuses them), and
-// feature-nav.test.ts pins all three copies together.
+// Bottom-bar treatment "Refined Line" (approved Nov 11, consolidated
+// to 5 tabs on 2026-11-29): authored line SVGs at a 1.5 stroke —
+// sun (Today), trending chart (Progress), book/kitchen (Kitchen),
+// basket (Groceries), dots (More).
 const lineIcon = (inner) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 
@@ -95,25 +116,23 @@ export const BOTTOM_NAV_ICONS = {
     today: lineIcon(
         '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     ),
-    plan: lineIcon(
-        '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+    progress: lineIcon(
+        '<path d="M3 17l6-6 4 4 8-8"/><path d="M16 7h5v5"/>',
     ),
-    recipes: lineIcon(
+    kitchen: lineIcon(
         '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
     ),
     groceries: lineIcon(
         '<path d="M5 8h14l-1.3 11a2 2 0 0 1-2 1.8H8.3a2 2 0 0 1-2-1.8L5 8z"/><path d="M8.5 10V6.5a3.5 3.5 0 0 1 7 0V10"/>',
-    ),
-    pantry: lineIcon(
-        '<path d="M6 3h12M7 3v3M17 3v3"/><path d="M6.5 6h11V20a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 20V6z"/><path d="M6.5 11h11"/>',
     ),
     more: lineIcon(
         '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
     ),
 };
 
-// The bottom nav: the six destinations of the navigation brief, in
-// order. `module: null` marks the spine (T2) — always rendered.
+// The bottom nav: 5 consolidated destinations (2026-11-29 IA overhaul).
+// `module: null` marks the always-on spine; `modules` marks a hub that
+// stays visible while at least one of its child modules is enabled.
 export const BOTTOM_NAV_MODEL = [
     {
         route: "today",
@@ -123,18 +142,19 @@ export const BOTTOM_NAV_MODEL = [
         module: null,
     },
     {
-        route: "plan",
-        href: "/app/plan",
-        iconSvg: BOTTOM_NAV_ICONS.plan,
-        label: "Plan",
-        module: "plan",
+        route: "progress",
+        href: "/app/trends",
+        iconSvg: BOTTOM_NAV_ICONS.progress,
+        label: "Progress",
+        module: null,
     },
     {
-        route: "recipes",
-        href: "/app/recipes",
-        iconSvg: BOTTOM_NAV_ICONS.recipes,
-        label: "Recipes",
-        module: "recipes",
+        route: "kitchen",
+        href: "/app/plan",
+        iconSvg: BOTTOM_NAV_ICONS.kitchen,
+        label: "Kitchen",
+        module: null,
+        modules: ["plan", "recipes", "pantry", "cooks"],
     },
     {
         route: "groceries",
@@ -142,13 +162,6 @@ export const BOTTOM_NAV_MODEL = [
         iconSvg: BOTTOM_NAV_ICONS.groceries,
         label: "Groceries",
         module: "groceries",
-    },
-    {
-        route: "pantry",
-        href: "/app/pantry",
-        iconSvg: BOTTOM_NAV_ICONS.pantry,
-        label: "Pantry",
-        module: "pantry",
     },
     {
         route: "more",
@@ -160,16 +173,9 @@ export const BOTTOM_NAV_MODEL = [
 ];
 
 // The shell sidebar's application nav, in shipped order. History,
-// Trends, and Household are core (never toggleable, T2).
+// Trends, Saved foods, Goals, and Household are core (never toggleable).
 export const SIDEBAR_NAV_MODEL = [
     { route: "today", href: "/app", icon: "◉", label: "Today", module: null },
-    {
-        route: "log",
-        href: "/app/log",
-        icon: "▤",
-        label: "History",
-        module: null,
-    },
     {
         route: "trends",
         href: "/app/trends",
@@ -178,18 +184,11 @@ export const SIDEBAR_NAV_MODEL = [
         module: null,
     },
     {
-        route: "recipes",
-        href: "/app/recipes",
-        icon: "◇",
-        label: "Recipes",
-        module: "recipes",
-    },
-    {
-        route: "cooks",
-        href: "/app/cooks",
-        icon: "♨",
-        label: "Cooks",
-        module: "cooks",
+        route: "log",
+        href: "/app/log",
+        icon: "▤",
+        label: "History",
+        module: null,
     },
     {
         route: "plan",
@@ -199,11 +198,11 @@ export const SIDEBAR_NAV_MODEL = [
         module: "plan",
     },
     {
-        route: "groceries",
-        href: "/app/groceries",
-        icon: "✓",
-        label: "Groceries",
-        module: "groceries",
+        route: "recipes",
+        href: "/app/recipes",
+        icon: "◇",
+        label: "Recipes",
+        module: "recipes",
     },
     {
         route: "pantry",
@@ -211,6 +210,27 @@ export const SIDEBAR_NAV_MODEL = [
         icon: "▦",
         label: "Pantry",
         module: "pantry",
+    },
+    {
+        route: "cooks",
+        href: "/app/cooks",
+        icon: "♨",
+        label: "Cooks",
+        module: "cooks",
+    },
+    {
+        route: "groceries",
+        href: "/app/groceries",
+        icon: "✓",
+        label: "Groceries",
+        module: "groceries",
+    },
+    {
+        route: "goals",
+        href: "/app/goals",
+        icon: "◎",
+        label: "Goals",
+        module: null,
     },
     {
         route: "household",
@@ -230,8 +250,6 @@ function createNavAnchor(entry, sidebar) {
         icon.className = "nav-icon";
         icon.textContent = entry.icon;
     } else if (entry.iconSvg) {
-        // Bottom bar: the authored line SVG, decorative next to the
-        // visible label, so it leaves the accessibility tree.
         icon.className = "tab-icon";
         icon.setAttribute("aria-hidden", "true");
         icon.innerHTML = entry.iconSvg;
@@ -248,8 +266,8 @@ function createNavAnchor(entry, sidebar) {
  * Reconcile one nav element with the model under the given flags:
  * enabled destinations in model order, disabled ones removed. The
  * bottom nav's grid columns follow the rendered count so the items
- * always take equal shares of the bar (mobile_qc P1) at whatever
- * length the flags produce. Returns the rendered destination count.
+ * always take equal shares of the bar at whatever length the flags
+ * produce. Returns the rendered destination count.
  */
 export function renderNav(nav, model, features, { sidebar = false } = {}) {
     if (!nav) return 0;
@@ -263,8 +281,18 @@ export function renderNav(nav, model, features, { sidebar = false } = {}) {
     let count = 0;
     for (const entry of model) {
         if (entry.module && !flags[entry.module]) continue;
+        if (
+            Array.isArray(entry.modules) &&
+            !entry.modules.some((mod) => flags[mod])
+        ) {
+            continue;
+        }
         const anchor =
             existing.get(entry.route) ?? createNavAnchor(entry, sidebar);
+        if (entry.route === "kitchen") {
+            const firstKitchen = kitchenHubSegments(flags)[0];
+            if (firstKitchen) anchor.href = firstKitchen.href;
+        }
         existing.delete(entry.route);
         nav.append(anchor);
         count += 1;
