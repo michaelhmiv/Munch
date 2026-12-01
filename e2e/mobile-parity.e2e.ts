@@ -2757,9 +2757,12 @@ test("packaged route sweep renders every Operate surface", async ({ page }) => {
 test("feature toggles: the packaged nav and guards render from the account flags", async ({
     page,
 }) => {
-    // Plan and Pantry off before boot: the bundle's nav drops both,
-    // the disabled SPA route lands on Today with the notice, and the
-    // packaged Pantry page hands back to Today instead of loading.
+    // Plan and Pantry off before boot: the five hub destinations in
+    // the bottom nav are fixed (PR #365), so the flags now gate the
+    // Kitchen hub's tabs instead — Plan and Pantry tabs are absent
+    // while Recipes and Cooks remain — the disabled SPA route lands
+    // on Today with the notice, and the packaged Pantry page hands
+    // back to Today instead of loading.
     featureFlagsFixture = {
         plan: false,
         recipes: true,
@@ -2773,7 +2776,14 @@ test("feature toggles: the packaged nav and guards render from the account flags
         .allTextContents();
     expect(
         navLabels.map((label) => label.replace(/^[^A-Za-z]+/, "").trim()),
-    ).toEqual(["Today", "Recipes", "Groceries", "More"]);
+    ).toEqual(["Today", "Progress", "Kitchen", "Groceries", "More"]);
+
+    // The Kitchen hub renders only the enabled modules' tabs.
+    await gotoRoute(page, "/app/recipes");
+    const kitchenTabs = page.locator(".hub-tab");
+    await expect(kitchenTabs).toHaveCount(2);
+    await expect(kitchenTabs.nth(0)).toHaveText("Recipes");
+    await expect(kitchenTabs.nth(1)).toHaveText("Cooks");
 
     await gotoRoute(page, "/app/plan");
     await expect(
@@ -3627,7 +3637,12 @@ test("S6 slice 1 regression: Abandon draft dismisses a pending draft with no nat
     pendingDraftOnToday = true;
     await bootPackagedApp(page);
 
-    await page.getByRole("button", { name: "Review draft" }).click();
+    // PR #365: pending drafts live in the strip above Meals on
+    // Today; its Review button opens the same draft review dialog.
+    const reviewDraft = page.locator(
+        '.pending-drafts-strip [data-action="open-meal-draft"]',
+    );
+    await reviewDraft.click();
     const abandon = page.locator('[data-action="cancel-meal-draft"]');
     await expect(abandon).toBeVisible();
     await abandon.click();
@@ -3672,9 +3687,7 @@ test("S6 slice 1 regression: Abandon draft dismisses a pending draft with no nat
         ),
     ).toBe(true);
     await expect(page.locator("#app-dialog")).not.toHaveAttribute("open");
-    await expect(
-        page.getByRole("button", { name: "Review draft" }),
-    ).toHaveCount(0);
+    await expect(reviewDraft).toHaveCount(0);
     expect(nativeDialogs).toEqual([]);
 });
 
@@ -4099,11 +4112,16 @@ test("S6 slice 3 regression: plan draft cancel, commit and grocery handoff use n
     // Create a saved-recipe draft through the guided planner.
     await page.locator('[data-action="guided-planner"]').click();
     await expect(page.locator("#guided-plan-form")).toBeVisible();
+    // PR #365: guided-plan days are collapsed <details> rows in
+    // the sheet — expand the first day before choosing its recipe.
+    await page.locator(".guided-plan-row summary").first().click();
     await page
         .locator('.guided-plan-row [name="recipe_choice"]')
         .first()
         .selectOption("fixture-recipe-1|fixture-revision-1");
-    await page.locator('#guided-plan-form button[type="submit"]').click();
+    await page
+        .locator('button[type="submit"][form="guided-plan-form"]')
+        .click();
     await expect(page.locator("#guided-plan-edit-form")).toBeVisible();
     expect(observedRequest("POST", "/api/app/planning/drafts")).toBe(true);
 
@@ -4142,11 +4160,14 @@ test("S6 slice 3 regression: plan draft cancel, commit and grocery handoff use n
     // A second draft runs the commit path, then the grocery handoff —
     // both inline-confirmed as well.
     await page.locator('[data-action="guided-planner"]').click();
+    await page.locator(".guided-plan-row summary").first().click();
     await page
         .locator('.guided-plan-row [name="recipe_choice"]')
         .first()
         .selectOption("fixture-recipe-1|fixture-revision-1");
-    await page.locator('#guided-plan-form button[type="submit"]').click();
+    await page
+        .locator('button[type="submit"][form="guided-plan-form"]')
+        .click();
     await expect(page.locator("#guided-plan-edit-form")).toBeVisible();
     await page.locator('[data-action="guided-draft-commit"]').click();
     const confirmCommit = page.locator(
@@ -4213,22 +4234,19 @@ test("S6 slice 3 regression: guidance preferences save with no native confirm", 
     });
     await bootPackagedApp(page);
     await gotoRoute(page, "/app/plan");
+    // PR #365: the Plan page's Preferences button now lands on the
+    // unified Goals hub's Food & Cooking tab — the one home for
+    // guidance preferences. The hub form saves directly on submit
+    // (the settings savebar pattern: status + toast, no native
+    // confirm and no intermediate step) to the same endpoint.
     await page.locator('[data-action="guidance-preferences"]').click();
-    const form = page.locator("#guidance-preferences-form");
+    const form = page.locator("#unified-food-preferences-form");
     await expect(form).toBeVisible();
     await form.locator('button[type="submit"]').click();
-    const confirmSave = page.locator(
-        '[data-action="guidance-preferences-confirm"]',
-    );
-    await expect(confirmSave).toBeVisible();
-    await expect(
-        page.getByText("Save these guidance preferences?"),
-    ).toBeVisible();
-    expect(observedRequest("PUT", "/api/app/guidance/preferences")).toBe(false);
-    await confirmSave.click();
     await expect(page.locator("#toast-region")).toContainText(
-        "Guidance preferences saved (version 2).",
+        "Food & cooking preferences saved.",
     );
+    await expect(form.locator(".settings-save-status")).toHaveText("Saved");
     expect(observedRequest("PUT", "/api/app/guidance/preferences")).toBe(true);
     expect(nativeDialogs).toEqual([]);
 });
@@ -4612,7 +4630,7 @@ test("Grocery fix G2: shopping mode labels itself, persists for the session, and
     await expect(toggle).toHaveText("Exit shopping mode");
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".shopping-mode-caption")).toHaveText(
-        "Bigger targets, distractions hidden — for checking off in the store",
+        "Shopping mode · larger tap targets",
     );
     await expect(page.locator("body")).toHaveClass(/shopping-mode/);
     await expect(page.locator(".mobile-bottom-nav")).toBeHidden();
@@ -5045,6 +5063,11 @@ test("Vitals regression (on Today since the Trends retirement): water and weight
     await bootPackagedApp(page);
     await gotoRoute(page, "/app");
 
+    // PR #365: Today's Water/Weight cards are toggles — the entry
+    // rows with their Edit/Delete actions live in the expandable
+    // metric detail under each card.
+    await page.locator('[aria-controls="metric-detail-today-water"]').click();
+
     // Water: the first click only asks, in place inside the row.
     const waterRow = page.locator(".today-view .food-row", {
         hasText: "500 ml",
@@ -5083,7 +5106,9 @@ test("Vitals regression (on Today since the Trends retirement): water and weight
     ).toHaveCount(0);
     expect(nativeDialogs).toEqual([]);
 
-    // Weight: the same inline pattern inside the weight history rows.
+    // Weight: the same inline pattern inside the weight history
+    // rows (the water delete re-rendered Today, so expand afresh).
+    await page.locator('[aria-controls="metric-detail-today-weight"]').click();
     const weightRow = page.locator(".today-view .food-row", {
         hasText: "182.4 lb",
     });
@@ -5301,7 +5326,7 @@ test("chat v2 placement: contextual entries only — no global entry, seeded ope
     await expect(page.locator("#sheet-add")).toBeHidden();
 });
 
-test("today navigation: calendar dots and day jump, macro breakdown sheet, six-destination nav (brief items 1-6)", async ({
+test("today navigation: calendar dots and day jump, macro breakdown sheet, five-destination nav (brief items 1-6)", async ({
     page,
 }) => {
     calendarSeedOn = true;
@@ -5331,11 +5356,18 @@ test("today navigation: calendar dots and day jump, macro breakdown sheet, six-d
         0,
     );
 
-    // Items 4+6: the bottom nav is six destinations — Recipes holds
-    // the old Cooks slot; Log and Cooks are gone from the bar.
+    // Items 4+6: the bottom nav is five hub destinations (PR #365)
+    // — Today, Progress, Kitchen, Groceries, More. Recipes, Log and
+    // Cooks are no longer bar destinations; they live one level
+    // down as hub tabs (Kitchen and Progress respectively).
     const nav = page.locator(".mobile-bottom-nav");
-    await expect(nav.locator("a")).toHaveCount(6);
-    await expect(nav.locator('a[href="/app/recipes"]')).toBeVisible();
+    await expect(nav.locator("a")).toHaveCount(5);
+    await expect(nav.locator('a[href="/app"]')).toBeVisible();
+    await expect(nav.locator('a[href="/app/trends"]')).toBeVisible();
+    await expect(nav.locator('a[href="/app/plan"]')).toBeVisible();
+    await expect(nav.locator('a[href="/app/groceries"]')).toBeVisible();
+    await expect(nav.locator('a[href="/app/more"]')).toBeVisible();
+    await expect(nav.locator('a[href="/app/recipes"]')).toHaveCount(0);
     await expect(nav.locator('a[href="/app/log"]')).toHaveCount(0);
     await expect(nav.locator('a[href="/app/cooks"]')).toHaveCount(0);
 
@@ -5392,12 +5424,19 @@ test("today navigation: calendar dots and day jump, macro breakdown sheet, six-d
     await expect(page).toHaveTitle(/^History — Munch$/);
     await expect(page.locator("#meal-history-search")).toBeVisible();
 
-    // Item 6, door (b) + item 4's other half: the More list carries
-    // History and Cooks; Recipes left the list for the nav slot.
+    // Item 6, door (b) + item 4's other half: the More list no
+    // longer carries History, Cooks or Recipes at all (PR #365
+    // slimmed it to account/support doors) — the hubs carry them:
+    // History is a Progress tab; Cooks and Recipes are Kitchen tabs.
     await gotoRoute(page, "/app/more");
-    await expect(page.locator('.more-card[href="/app/log"]')).toBeVisible();
-    await expect(page.locator('.more-card[href="/app/cooks"]')).toBeVisible();
+    await expect(page.locator('.more-card[href="/app/log"]')).toHaveCount(0);
+    await expect(page.locator('.more-card[href="/app/cooks"]')).toHaveCount(0);
     await expect(page.locator('.more-card[href="/app/recipes"]')).toHaveCount(
         0,
     );
+    await gotoRoute(page, "/app/trends");
+    await expect(page.locator('.hub-tab[href="/app/log"]')).toBeVisible();
+    await gotoRoute(page, "/app/plan");
+    await expect(page.locator('.hub-tab[href="/app/cooks"]')).toBeVisible();
+    await expect(page.locator('.hub-tab[href="/app/recipes"]')).toBeVisible();
 });
